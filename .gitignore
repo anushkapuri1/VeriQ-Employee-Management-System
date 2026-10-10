@@ -1,0 +1,99 @@
+# ============================================================
+# VeriQ — .gitignore
+# ============================================================
+
+# ----------------------------
+# Python / Flask Backend
+# ----------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+.env
+
+# Flask / SQLAlchemy
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Flask-Migrate (keep migrations folder but ignore temp files)
+backend/app.db
+
+# Pytest
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+*.cover
+
+# ----------------------------
+# Node / React Frontend
+# ----------------------------
+node_modules/
+frontend/dist/
+frontend/build/
+.npm
+
+# Vite
+frontend/.vite/
+
+# ----------------------------
+# Environment & Secrets
+# ----------------------------
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+backend/.env
+frontend/.env
+
+# Never commit real secrets — use .env.example as template
+
+# ----------------------------
+# OS Files
+# ----------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# ----------------------------
+# IDE / Editor
+# ----------------------------
+.vscode/
+.idea/
+*.sublime-workspace
+*.code-workspace
+
+# ----------------------------
+# Logs
+# ----------------------------
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ----------------------------
+# Misc
+# ----------------------------
+*.bak
+*.tmp
+*.orig
