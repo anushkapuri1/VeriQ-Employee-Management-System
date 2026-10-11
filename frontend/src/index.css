@@ -1,0 +1,193 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* VeriQ Design Tokens (Light Theme Canvas: Warm Ivory #F8F5ED) */
+    --canvas-bg: #F8F5ED;
+    --canvas-card: #FFFFFF;
+    --canvas-card-alt: #F3EFE3;
+    --canvas-border: #E8E2D2;
+    --text-primary: #29272D;
+    --text-secondary: #817C85;
+    --text-muted: #A39FA8;
+
+    --brand-plum: #24152F;
+    --brand-plum-light: #321D42;
+    --brand-lime: #D7FF64;
+    --brand-coral: #FF735C;
+    --brand-lavender: #B9A3FF;
+    --brand-teal: #58D6C5;
+  }
+
+  .dark {
+    /* VeriQ Design Tokens (Dark Theme Canvas: Charcoal #161418) */
+    --canvas-bg: #161418;
+    --canvas-card: #211F24;
+    --canvas-card-alt: #29272D;
+    --canvas-border: #3A3640;
+    --text-primary: #F8F5ED;
+    --text-secondary: #B4AFB9;
+    --text-muted: #7E7A84;
+
+    --brand-plum: #1A0E23;
+    --brand-plum-light: #24152F;
+    --brand-lime: #D7FF64;
+    --brand-coral: #FF735C;
+    --brand-lavender: #B9A3FF;
+    --brand-teal: #58D6C5;
+  }
+
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--canvas-bg);
+    color: var(--text-primary);
+  }
+
+  /* Custom Sleek Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #817C8540;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #817C8580;
+  }
+}
+
+@layer components {
+  /* Editorial Panel & Cards */
+  .veri-card {
+    background-color: var(--canvas-card);
+    border: 1px solid var(--canvas-border);
+    border-radius: 1rem;
+    box-shadow: 0 1px 3px 0 rgba(36, 21, 47, 0.04);
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .veri-card-hover {
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .veri-card-hover:hover {
+    box-shadow: 0 10px 25px -5px rgba(36, 21, 47, 0.08), 0 8px 10px -6px rgba(36, 21, 47, 0.03);
+    border-color: #D7FF64;
+  }
+
+  /* Distinctive Primary Lime Button */
+  .btn-lime {
+    background-color: #D7FF64;
+    color: #24152F;
+    font-weight: 600;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    padding: 0.625rem 1.25rem;
+    border-radius: 0.625rem;
+    transition: all 0.15s ease-in-out;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .btn-lime:hover {
+    background-color: #C8F748;
+    box-shadow: 0 0 16px rgba(215, 255, 100, 0.4);
+    transform: translateY(-1px);
+  }
+  .btn-lime:active {
+    transform: translateY(0);
+  }
+
+  /* Deep Plum Button */
+  .btn-plum {
+    background-color: #24152F;
+    color: #F8F5ED;
+    font-weight: 600;
+    padding: 0.625rem 1.25rem;
+    border-radius: 0.625rem;
+    transition: all 0.15s ease-in-out;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .btn-plum:hover {
+    background-color: #321D42;
+    transform: translateY(-1px);
+  }
+
+  /* Form Input Styling */
+  .form-input {
+    width: 100%;
+    background-color: var(--canvas-card);
+    border: 1px solid var(--canvas-border);
+    border-radius: 0.625rem;
+    padding: 0.625rem 0.875rem;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    transition: all 0.15s ease-in-out;
+  }
+  .form-input:focus {
+    outline: none;
+    border-color: #D7FF64;
+    box-shadow: 0 0 0 3px rgba(215, 255, 100, 0.35);
+  }
+  .form-input-error {
+    border-color: #FF735C !important;
+  }
+  .form-input-error:focus {
+    box-shadow: 0 0 0 3px rgba(255, 115, 92, 0.3) !important;
+  }
+
+  /* Custom Pill Badges */
+  .badge-teal {
+    background-color: rgba(88, 214, 197, 0.15);
+    color: #199484;
+    border: 1px solid rgba(88, 214, 197, 0.3);
+  }
+  .dark .badge-teal {
+    background-color: rgba(88, 214, 197, 0.2);
+    color: #58D6C5;
+  }
+
+  .badge-coral {
+    background-color: rgba(255, 115, 92, 0.15);
+    color: #D6371E;
+    border: 1px solid rgba(255, 115, 92, 0.3);
+  }
+  .dark .badge-coral {
+    background-color: rgba(255, 115, 92, 0.2);
+    color: #FF735C;
+  }
+
+  .badge-lavender {
+    background-color: rgba(185, 163, 255, 0.15);
+    color: #6C4BE8;
+    border: 1px solid rgba(185, 163, 255, 0.3);
+  }
+  .dark .badge-lavender {
+    background-color: rgba(185, 163, 255, 0.2);
+    color: #B9A3FF;
+  }
+
+  .badge-lime {
+    background-color: rgba(215, 255, 100, 0.25);
+    color: #24152F;
+    border: 1px solid rgba(215, 255, 100, 0.5);
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+}
