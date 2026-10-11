@@ -171,10 +171,17 @@ def validation_stats():
 
     recent_events = ValidationEvent.query.order_by(ValidationEvent.timestamp.desc()).limit(10).all()
 
+    rule_counts = db.session.query(
+        ValidationEvent.rule_triggered,
+        db.func.count(ValidationEvent.id)
+    ).group_by(ValidationEvent.rule_triggered)\
+     .order_by(db.func.count(ValidationEvent.id).desc()).limit(6).all()
+
     return jsonify({
         'total_checks': total_events,
         'passed_checks': passed,
         'failed_checks': failed,
         'errors_prevented': failed,
-        'recent_events': [e.to_dict() for e in recent_events]
+        'recent_events': [e.to_dict() for e in recent_events],
+        'top_rules': [{'rule': r[0], 'count': r[1]} for r in rule_counts]
     })

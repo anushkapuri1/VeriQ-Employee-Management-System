@@ -78,6 +78,7 @@ export const reportsAPI = {
   getDeptDistribution: () => api.get('/reports/department-distribution'),
   getQualityAnalysis: () => api.get('/reports/quality-analysis'),
   getAuditActivity: () => api.get('/reports/audit-activity'),
+  getReachTrend: () => api.get('/reports/reach-trend'),
 };
 
 export const settingsAPI = {
