@@ -265,32 +265,21 @@ export default function VeriqDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left: Electric Lime Hero Card (Col span 7 on lg, 8 on xl) */}
         <div className="lg:col-span-7 xl:col-span-8 rounded-3xl bg-[#D7FF64] text-[#0E0716] p-6 sm:p-8 relative overflow-hidden shadow-[0_10px_35px_rgba(215,255,100,0.18)] flex flex-col justify-between">
-          {/* Subtle Decorative Concentric Rings in Background */}
-          <div className="absolute right-0 top-0 bottom-0 w-72 pointer-events-none opacity-20">
-            <svg viewBox="0 0 200 200" className="w-full h-full">
-              <circle cx="150" cy="100" r="40" fill="none" stroke="#0E0716" strokeWidth="1.5" />
-              <circle cx="150" cy="100" r="65" fill="none" stroke="#0E0716" strokeWidth="1.5" />
-              <circle cx="150" cy="100" r="90" fill="none" stroke="#0E0716" strokeWidth="1.5" />
-              <circle cx="150" cy="100" r="115" fill="none" stroke="#0E0716" strokeWidth="1.5" />
+          {/* Decorative Concentric Rings & Centered Quality Score Indicator */}
+          <div className="absolute right-0 top-0 bottom-0 w-60 sm:w-72 pointer-events-none">
+            {/* Subtle Decorative Concentric Rings in Background */}
+            <svg viewBox="0 0 200 200" className="w-full h-full opacity-20">
+              <circle cx="100" cy="100" r="42" fill="none" stroke="#0E0716" strokeWidth="1.5" />
+              <circle cx="100" cy="100" r="65" fill="none" stroke="#0E0716" strokeWidth="1.5" />
+              <circle cx="100" cy="100" r="90" fill="none" stroke="#0E0716" strokeWidth="1.5" />
+              <circle cx="100" cy="100" r="115" fill="none" stroke="#0E0716" strokeWidth="1.5" />
             </svg>
-          </div>
 
-          {/* Header & Typography */}
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
-            <div className="space-y-2 max-w-md">
-              <span className="text-2xs font-mono font-bold tracking-wider text-[#160A22]/80 uppercase block">
-                DATA QUALITY OVERVIEW
-              </span>
-              <h2 className="font-display font-black text-3xl sm:text-4xl text-[#0E0716] tracking-tight leading-tight">
-                Better data.<br />Better decisions.
-              </h2>
-              <p className="text-xs text-[#0E0716]/80 font-sans leading-relaxed pt-1">
-                Monitor employee records, detect inconsistencies, and improve data accuracy using Deming continuous improvement cycles.
-              </p>
-            </div>
-
-            {/* Circular Data-Quality Indicator (Contained fully inside card) */}
-            <div className="relative w-28 h-28 flex items-center justify-center flex-shrink-0 self-start sm:self-center">
+            {/* Circular Data-Quality Indicator (Centered within Rings Container) */}
+            <div
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 flex items-center justify-center flex-shrink-0 pointer-events-auto"
+              style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+            >
               <svg className="w-full h-full transform -rotate-90">
                 <circle
                   cx="56"
@@ -321,6 +310,19 @@ export default function VeriqDashboard({
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Header & Typography */}
+          <div className="relative z-10 space-y-2 max-w-[220px] xs:max-w-[280px] sm:max-w-md">
+            <span className="text-2xs font-mono font-bold tracking-wider text-[#160A22]/80 uppercase block">
+              DATA QUALITY OVERVIEW
+            </span>
+            <h2 className="font-display font-black text-3xl sm:text-4xl text-[#0E0716] tracking-tight leading-tight">
+              Better data.<br />Better decisions.
+            </h2>
+            <p className="text-xs text-[#0E0716]/80 font-sans leading-relaxed pt-1">
+              Monitor employee records, detect inconsistencies, and improve data accuracy using Deming continuous improvement cycles.
+            </p>
           </div>
 
           {/* Bottom Action Button */}
