@@ -90,10 +90,12 @@ export default function Topbar({ setMobileOpen }) {
         </div>
       </div>
 
-      {/* Middle: Global Search Bar */}
-      <div className="hidden md:block flex-1 max-w-xs lg:max-w-md mx-4">
-        <SearchBar />
-      </div>
+      {/* Middle: Global Search Bar (hidden on overview page to avoid duplicate search inputs) */}
+      {location.pathname !== '/' && (
+        <div className="hidden md:block flex-1 max-w-xs lg:max-w-md mx-4">
+          <SearchBar />
+        </div>
+      )}
 
       {/* Right: Quick actions, notifications, theme switcher, profile dropdown */}
       <div className="flex items-center gap-2 sm:gap-2.5">
