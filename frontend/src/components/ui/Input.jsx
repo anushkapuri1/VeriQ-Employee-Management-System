@@ -24,7 +24,7 @@ export default function Input({
       {label && (
         <label
           htmlFor={inputId}
-          className="block text-xs font-semibold tracking-wide uppercase text-charcoal-700 dark:text-ivory-200"
+          className="block text-[13.5px] font-semibold tracking-wide text-charcoal-700 dark:text-ivory-200"
         >
           {label}
           {required && <span className="text-coral ml-1 font-bold">*</span>}
@@ -47,18 +47,18 @@ export default function Input({
           placeholder={placeholder}
           disabled={disabled}
           className={`form-input ${Icon ? 'pl-10' : ''} ${error ? 'form-input-error' : ''} ${
-            mono ? 'font-mono text-xs' : ''
+            mono ? 'font-mono text-[13.5px]' : 'text-[14px]'
           } ${className}`}
           {...props}
         />
       </div>
 
       {error ? (
-        <p className="text-xs font-medium text-coral flex items-center gap-1 animate-fade-in">
+        <p className="text-[12.5px] font-medium text-coral flex items-center gap-1 animate-fade-in">
           {error}
         </p>
       ) : helperText ? (
-        <p className="text-xs text-muted">{helperText}</p>
+        <p className="text-[12.5px] text-muted dark:text-muted-light">{helperText}</p>
       ) : null}
     </div>
   );

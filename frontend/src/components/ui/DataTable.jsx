@@ -32,9 +32,9 @@ export default function DataTable({
   return (
     <div className={`rounded-2xl border border-canvas-border dark:border-[#2B2738] bg-white dark:bg-[#181620] overflow-hidden shadow-card ${className}`}>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
+        <table className="w-full text-left text-[13.5px] border-collapse">
           <thead>
-            <tr className="border-b border-canvas-border dark:border-charcoal-700/80 bg-ivory-100/70 dark:bg-charcoal-900/60 font-mono text-2xs uppercase tracking-wider text-muted select-none">
+            <tr className="border-b border-canvas-border dark:border-charcoal-700/80 bg-ivory-100/70 dark:bg-charcoal-900/60 font-mono text-[12.5px] uppercase tracking-wider text-muted dark:text-muted-light select-none">
               {columns.map((col, idx) => (
                 <th
                   key={col.key || idx}
@@ -67,7 +67,7 @@ export default function DataTable({
                     return (
                       <td
                         key={col.key || colIdx}
-                        className={`py-3 px-4 ${
+                        className={`py-3.5 px-4 text-[13.5px] leading-snug ${
                           col.align === 'right'
                             ? 'text-right'
                             : col.align === 'center'

@@ -19,6 +19,19 @@
     --brand-coral: #FF735C;
     --brand-lavender: #B9A3FF;
     --brand-teal: #58D6C5;
+
+    /* Reusable Typography Tokens (Requirement 9) */
+    --font-page-title: 1.875rem;    /* 30px */
+    --font-section-title: 1.25rem;  /* 20px */
+    --font-card-title: 1.0625rem;   /* 17px */
+    --font-body: 0.875rem;          /* 14px */
+    --font-body-sm: 0.8125rem;      /* 13px */
+    --font-table-th: 0.78125rem;    /* 12.5px */
+    --font-table-td: 0.84375rem;    /* 13.5px */
+    --font-label: 0.8125rem;        /* 13px */
+    --font-caption: 0.75rem;        /* 12px */
+    --font-badge: 0.71875rem;       /* 11.5px */
+    --font-button: 0.875rem;        /* 14px */
   }
 
   .dark {
@@ -125,7 +138,7 @@
     transform: translateY(-1px);
   }
 
-  /* Form Input Styling */
+  /* Form Input & Select Styling */
   .form-input {
     width: 100%;
     background-color: var(--canvas-card);
@@ -133,8 +146,13 @@
     border-radius: 0.625rem;
     padding: 0.625rem 0.875rem;
     color: var(--text-primary);
-    font-size: 0.875rem;
+    font-size: 0.875rem; /* 14px */
+    line-height: 1.25rem;
     transition: all 0.15s ease-in-out;
+  }
+  .form-input::placeholder {
+    font-size: 0.8125rem; /* 13px */
+    color: var(--text-muted);
   }
   .form-input:focus {
     outline: none;
@@ -146,6 +164,72 @@
   }
   .form-input-error:focus {
     box-shadow: 0 0 0 3px rgba(255, 115, 92, 0.3) !important;
+  }
+
+  /* Global Standard Typography Classes */
+  .veriq-page-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 1.5rem; /* 24px mobile */
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
+  }
+  @media (min-width: 640px) {
+    .veriq-page-title {
+      font-size: 1.6875rem; /* 27px tablet */
+    }
+  }
+  @media (min-width: 1024px) {
+    .veriq-page-title {
+      font-size: 1.875rem; /* 30px desktop */
+    }
+  }
+
+  .veriq-page-subtitle {
+    font-size: 0.84375rem; /* 13.5px */
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .veriq-section-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 1.1875rem; /* 19px */
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  .veriq-card-title {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 1.0625rem; /* 17px */
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  /* Standard Table Styling */
+  .veriq-table {
+    width: 100%;
+    text-align: left;
+    border-collapse: collapse;
+    font-size: 0.84375rem; /* 13.5px */
+  }
+
+  .veriq-table-th {
+    padding: 0.8125rem 1rem;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.78125rem; /* 12.5px */
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .veriq-table-td {
+    padding: 0.8125rem 1rem;
+    font-size: 0.84375rem; /* 13.5px */
+    line-height: 1.35;
   }
 
   /* Custom Pill Badges */

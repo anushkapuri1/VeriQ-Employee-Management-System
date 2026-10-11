@@ -73,10 +73,10 @@ export default function Reports() {
       {/* ── Page Header (Hidden in print) ───────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
             Executive Quality &amp; Workforce Reports
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted mt-1">
             Institutional documentation of TQM compliance, headcount allocation, and data assurance metrics
           </p>
         </div>
@@ -100,16 +100,16 @@ export default function Reports() {
               <span className="w-8 h-8 rounded-xl bg-plum-900 text-lime font-mono text-base font-black flex items-center justify-center">
                 V
               </span>
-              <span className="font-display font-black text-xl text-plum-900 dark:text-ivory">
+              <span className="font-display font-black text-[22px] text-plum-900 dark:text-ivory">
                 Veri<span className="text-lime-dark">Q</span> System Report
               </span>
             </div>
-            <p className="text-xs font-mono uppercase tracking-widest text-muted">
+            <p className="text-[12.5px] font-mono uppercase tracking-widest text-muted">
               The Science of Data Accuracy · TQM Capstone Evaluation
             </p>
           </div>
 
-          <div className="text-right font-mono text-2xs text-muted space-y-0.5">
+          <div className="text-right font-mono text-[12px] text-muted space-y-0.5">
             <p>Report Date: {new Date().toLocaleDateString()}</p>
             <p>Status: Authenticated / Certified</p>
             <p>Target Index: &ge; 90.0%</p>
@@ -118,31 +118,31 @@ export default function Reports() {
 
         {/* Section 1: Executive Workforce & Quality Summary */}
         <div className="space-y-3">
-          <h3 className="font-display font-bold text-sm uppercase tracking-wider text-plum-900 dark:text-lime">
+          <h3 className="font-display font-bold text-[15px] uppercase tracking-wider text-plum-900 dark:text-lime">
             1. Executive Metric Summary
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
             <div className="p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/50 border border-canvas-border dark:border-charcoal-600">
-              <span className="text-2xs text-muted block">TOTAL STAFF</span>
-              <span className="text-2xl font-black text-charcoal dark:text-ivory">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">TOTAL STAFF</span>
+              <span className="text-[30px] font-black text-charcoal dark:text-ivory leading-none">
                 {summary?.total_employees || 0}
               </span>
             </div>
             <div className="p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/50 border border-canvas-border dark:border-charcoal-600">
-              <span className="text-2xs text-muted block">ACTIVE RATIO</span>
-              <span className="text-2xl font-black text-teal">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">ACTIVE RATIO</span>
+              <span className="text-[30px] font-black text-teal leading-none">
                 {summary?.active_employees || 0}
               </span>
             </div>
             <div className="p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/50 border border-canvas-border dark:border-charcoal-600">
-              <span className="text-2xs text-muted block">TQM COMPOSITE SCORE</span>
-              <span className="text-2xl font-black text-lime-dark">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">TQM COMPOSITE SCORE</span>
+              <span className="text-[30px] font-black text-lime-dark leading-none">
                 {summary?.quality_score || 0}%
               </span>
             </div>
             <div className="p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/50 border border-canvas-border dark:border-charcoal-600">
-              <span className="text-2xs text-muted block">DEFECTS PREVENTED</span>
-              <span className="text-2xl font-black text-coral">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">DEFECTS PREVENTED</span>
+              <span className="text-[30px] font-black text-coral leading-none">
                 {summary?.validation_errors_prevented || 0}
               </span>
             </div>
@@ -151,17 +151,17 @@ export default function Reports() {
 
         {/* Section 2: Department Headcount Breakdown */}
         <div className="space-y-3 pt-2">
-          <h3 className="font-display font-bold text-sm uppercase tracking-wider text-plum-900 dark:text-lime">
+          <h3 className="font-display font-bold text-[15px] uppercase tracking-wider text-plum-900 dark:text-lime">
             2. Department Workforce Distribution
           </h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-left text-[13.5px] border-collapse">
               <thead>
-                <tr className="border-b border-canvas-border dark:border-charcoal-700 font-mono text-2xs text-muted uppercase">
-                  <th className="py-2.5 px-3">Department Name</th>
-                  <th className="py-2.5 px-3">Code</th>
-                  <th className="py-2.5 px-3 text-right">Headcount</th>
-                  <th className="py-2.5 px-3 text-right">Share (%)</th>
+                <tr className="border-b border-canvas-border dark:border-charcoal-700 font-mono text-[12.5px] text-muted uppercase font-bold">
+                  <th className="py-3 px-4 font-bold">Department Name</th>
+                  <th className="py-3 px-4 font-bold">Code</th>
+                  <th className="py-3 px-4 text-right font-bold">Headcount</th>
+                  <th className="py-3 px-4 text-right font-bold">Share (%)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60 font-sans">
@@ -171,16 +171,16 @@ export default function Reports() {
                     : 0;
                   return (
                     <tr key={dept.name}>
-                      <td className="py-2.5 px-3 font-semibold text-charcoal dark:text-ivory">
+                      <td className="py-3 px-4 font-semibold text-[13.5px] text-charcoal dark:text-ivory">
                         {dept.name}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-2xs text-muted">
+                      <td className="py-3 px-4 font-mono text-[12.5px] text-muted font-medium">
                         {dept.code || 'N/A'}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">
+                      <td className="py-3 px-4 text-right font-mono font-bold text-[13.5px]">
                         {dept.count}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-muted">{share}%</td>
+                      <td className="py-3 px-4 text-right font-mono text-muted text-[13px]">{share}%</td>
                     </tr>
                   );
                 })}
@@ -191,31 +191,31 @@ export default function Reports() {
 
         {/* Section 3: Data Quality Analysis */}
         <div className="space-y-3 pt-2">
-          <h3 className="font-display font-bold text-sm uppercase tracking-wider text-plum-900 dark:text-lime">
+          <h3 className="font-display font-bold text-[15px] uppercase tracking-wider text-plum-900 dark:text-lime">
             3. Quality Assurance Scores Breakdown
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            <div className="p-3.5 rounded-xl border border-canvas-border dark:border-charcoal-700">
-              <span className="text-2xs text-muted block">COMPLETENESS</span>
-              <span className="text-xl font-bold text-lavender-dark">
+            <div className="p-4 rounded-xl border border-canvas-border dark:border-charcoal-700">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">COMPLETENESS</span>
+              <span className="text-[24px] font-bold text-lavender-dark leading-none">
                 {scores.completeness || 0}%
               </span>
             </div>
-            <div className="p-3.5 rounded-xl border border-canvas-border dark:border-charcoal-700">
-              <span className="text-2xs text-muted block">VALIDITY</span>
-              <span className="text-xl font-bold text-teal">
+            <div className="p-4 rounded-xl border border-canvas-border dark:border-charcoal-700">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">VALIDITY</span>
+              <span className="text-[24px] font-bold text-teal leading-none">
                 {scores.validity || 0}%
               </span>
             </div>
-            <div className="p-3.5 rounded-xl border border-canvas-border dark:border-charcoal-700">
-              <span className="text-2xs text-muted block">UNIQUENESS</span>
-              <span className="text-xl font-bold text-charcoal dark:text-ivory">
+            <div className="p-4 rounded-xl border border-canvas-border dark:border-charcoal-700">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">UNIQUENESS</span>
+              <span className="text-[24px] font-bold text-charcoal dark:text-ivory leading-none">
                 {scores.uniqueness || 100}%
               </span>
             </div>
-            <div className="p-3.5 rounded-xl border border-canvas-border dark:border-charcoal-700">
-              <span className="text-2xs text-muted block">CONSISTENCY</span>
-              <span className="text-xl font-bold text-coral">
+            <div className="p-4 rounded-xl border border-canvas-border dark:border-charcoal-700">
+              <span className="text-[12px] text-muted block mb-1 font-semibold">CONSISTENCY</span>
+              <span className="text-[24px] font-bold text-coral leading-none">
                 {scores.consistency || 0}%
               </span>
             </div>
@@ -223,7 +223,7 @@ export default function Reports() {
         </div>
 
         {/* Sign-off Seal */}
-        <div className="border-t border-canvas-border dark:border-charcoal-700 pt-6 flex flex-col sm:flex-row items-center justify-between text-2xs font-mono text-muted gap-4">
+        <div className="border-t border-canvas-border dark:border-charcoal-700 pt-6 flex flex-col sm:flex-row items-center justify-between text-[12px] font-mono text-muted gap-4">
           <p>Verified with VeriQ TQM Engine · SQLite Integrity Checked</p>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-teal" />

@@ -121,10 +121,10 @@ export default function TqmStudio() {
       {/* ── Page Header ──────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
             Total Quality Management (TQM) Studio
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted mt-1">
             Operational quality engineering frameworks applying Deming's Continuous Improvement principles to workforce data
           </p>
         </div>
@@ -140,7 +140,7 @@ export default function TqmStudio() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-xl font-display text-xs font-semibold transition-all ${
+              className={`px-3.5 py-1.5 rounded-xl font-display text-[13.5px] font-semibold transition-all ${
                 activeTab === tab.id
                   ? 'bg-plum-900 text-lime shadow-sm'
                   : 'text-muted hover:text-charcoal dark:hover:text-ivory'
@@ -177,7 +177,7 @@ export default function TqmStudio() {
                     <div>
                       <div className="flex items-center justify-between mb-3">
                         <span
-                          className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg"
+                          className="font-mono text-[12px] font-extrabold px-2.5 py-1 rounded-lg"
                           style={{
                             backgroundColor: isSelected ? '#D7FF64' : stage.color,
                             color: '#24152F',
@@ -192,7 +192,7 @@ export default function TqmStudio() {
                         />
                       </div>
                       <h4
-                        className={`font-display font-bold text-sm ${
+                        className={`font-display font-bold text-[15px] ${
                           isSelected ? 'text-ivory' : 'text-charcoal-900 dark:text-ivory'
                         }`}
                       >
@@ -200,7 +200,7 @@ export default function TqmStudio() {
                       </h4>
                     </div>
                     <div
-                      className={`text-2xs font-mono mt-4 pt-3 border-t ${
+                      className={`text-[12px] font-mono mt-4 pt-3 border-t ${
                         isSelected
                           ? 'border-plum-800 text-muted-light'
                           : 'border-canvas-border dark:border-charcoal-600 text-muted'
@@ -221,20 +221,20 @@ export default function TqmStudio() {
                     {pdcaStages[selectedStage].stage[0]}
                   </div>
                   <div>
-                    <h4 className="font-display font-bold text-base text-charcoal-900 dark:text-ivory">
+                    <h4 className="font-display font-bold text-[17px] text-charcoal-900 dark:text-ivory">
                       {pdcaStages[selectedStage].stage} Phase: {pdcaStages[selectedStage].name}
                     </h4>
-                    <p className="text-xs text-muted">
+                    <p className="text-[13px] text-muted mt-0.5">
                       {pdcaStages[selectedStage].description}
                     </p>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1.5">
-                  <span className="font-mono text-2xs uppercase text-teal font-bold tracking-wider">
+                  <span className="font-mono text-[12px] uppercase text-teal font-bold tracking-wider">
                     Operational Implementation in VeriQ
                   </span>
-                  <p className="text-xs text-charcoal-800 dark:text-ivory-100 font-medium leading-relaxed">
+                  <p className="text-[13.5px] text-charcoal-800 dark:text-ivory-100 font-medium leading-relaxed">
                     {pdcaStages[selectedStage].veri_q_implementation}
                   </p>
                 </div>
@@ -262,12 +262,12 @@ export default function TqmStudio() {
                     className="w-3.5 h-3.5 rounded-full"
                     style={{ backgroundColor: cat.color }}
                   />
-                  <h4 className="font-display font-bold text-sm text-charcoal-900 dark:text-ivory">
+                  <h4 className="font-display font-bold text-[15px] text-charcoal-900 dark:text-ivory">
                     {cat.category}
                   </h4>
                 </div>
 
-                <ul className="space-y-2 text-xs">
+                <ul className="space-y-2 text-[13.5px]">
                   {cat.causes.map((cause, cIdx) => (
                     <li
                       key={cIdx}
@@ -282,8 +282,8 @@ export default function TqmStudio() {
             ))}
           </div>
 
-          <div className="mt-6 p-4 rounded-xl bg-plum-900 text-ivory text-xs flex items-center justify-between">
-            <span className="font-medium text-ivory-200">
+          <div className="mt-6 p-4 rounded-xl bg-plum-900 text-ivory text-[13px] flex items-center justify-between gap-4">
+            <span className="font-medium text-ivory-200 leading-relaxed">
               VeriQ Countermeasure Strategy: Implement fail-safe validation barriers to prevent all 4 causal pathways from reaching database persistence.
             </span>
             <Badge variant="teal">TQM Aligned</Badge>
@@ -305,7 +305,7 @@ export default function TqmStudio() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                 <XAxis
                   dataKey="category"
-                  tick={{ fill: chartTickColor, fontSize: 11 }}
+                  tick={{ fill: chartTickColor, fontSize: 12 }}
                   interval={0}
                   angle={-10}
                   textAnchor="end"
@@ -316,7 +316,7 @@ export default function TqmStudio() {
                   yAxisId="left"
                   orientation="left"
                   stroke={chartTickColor}
-                  tick={{ fill: chartTickColor, fontSize: 11 }}
+                  tick={{ fill: chartTickColor, fontSize: 12 }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -325,7 +325,7 @@ export default function TqmStudio() {
                   orientation="right"
                   domain={[0, 100]}
                   stroke="#FF735C"
-                  tick={{ fill: chartTickColor, fontSize: 11 }}
+                  tick={{ fill: chartTickColor, fontSize: 12 }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -335,7 +335,7 @@ export default function TqmStudio() {
                     borderColor: tooltipBorder,
                     borderRadius: '0.75rem',
                     color: '#F8F5ED',
-                    fontSize: '12px',
+                    fontSize: '12.5px',
                     fontFamily: 'JetBrains Mono',
                     boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3)',
                   }}
@@ -362,10 +362,10 @@ export default function TqmStudio() {
             </ResponsiveContainer>
           </div>
 
-          <div className="mt-4 p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 text-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="mt-4 p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 text-[13.5px] flex flex-col sm:flex-row items-center justify-between gap-3">
             <div>
               <span className="font-bold text-charcoal dark:text-ivory">80/20 Rule Interpretation:</span>
-              <p className="text-muted mt-0.5">
+              <p className="text-muted text-[13px] mt-0.5">
                 Targeting Missing Fields and Email Syntax eliminates ~78% of all data defects across the enterprise.
               </p>
             </div>
@@ -409,14 +409,14 @@ export default function TqmStudio() {
             className="bg-white dark:bg-charcoal-800 overflow-hidden"
           >
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full text-left text-[13.5px] border-collapse">
                 <thead>
-                  <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-2xs uppercase tracking-wider text-muted">
-                    <th className="py-3 px-4">Initiative</th>
-                    <th className="py-3 px-4">PDCA Phase</th>
-                    <th className="py-3 px-4">Category</th>
-                    <th className="py-3 px-4">Measured Impact</th>
-                    <th className="py-3 px-4">Deployment Status</th>
+                  <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-[12.5px] uppercase tracking-wider text-muted font-bold">
+                    <th className="py-3.5 px-4 font-bold">Initiative</th>
+                    <th className="py-3.5 px-4 font-bold">PDCA Phase</th>
+                    <th className="py-3.5 px-4 font-bold">Category</th>
+                    <th className="py-3.5 px-4 font-bold">Measured Impact</th>
+                    <th className="py-3.5 px-4 font-bold">Deployment Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60">
@@ -425,17 +425,17 @@ export default function TqmStudio() {
                       key={item.id}
                       className="hover:bg-ivory-50 dark:hover:bg-charcoal-700/30 transition-colors"
                     >
-                      <td className="py-3 px-4 font-bold text-charcoal-900 dark:text-ivory">
+                      <td className="py-3.5 px-4 font-bold text-[13.5px] text-charcoal-900 dark:text-ivory">
                         {item.title}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <Badge variant="lime">{item.phase}</Badge>
                       </td>
-                      <td className="py-3 px-4 text-muted font-medium">{item.category}</td>
-                      <td className="py-3 px-4 text-teal-dark dark:text-teal font-semibold">
+                      <td className="py-3.5 px-4 text-muted font-medium text-[13px]">{item.category}</td>
+                      <td className="py-3.5 px-4 text-teal-dark dark:text-teal font-semibold text-[13.5px]">
                         {item.impact}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <Badge variant={item.status === 'Implemented' ? 'teal' : 'lavender'}>
                           {item.status}
                         </Badge>

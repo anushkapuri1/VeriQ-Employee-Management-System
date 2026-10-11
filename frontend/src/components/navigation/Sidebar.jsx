@@ -68,7 +68,7 @@ export default function Sidebar({
                   <span className="font-display font-black text-base text-white tracking-wide block">
                     VeriQ
                   </span>
-                  <span className="text-3xs font-mono text-[#D7FF64] tracking-tight block">
+                  <span className="text-[12px] font-mono text-[#D7FF64] tracking-tight block">
                     The Science of Data Accuracy
                   </span>
                 </div>
@@ -89,7 +89,7 @@ export default function Sidebar({
         <nav className="flex-1 px-3 py-4 space-y-4 overflow-y-auto no-scrollbar">
           {/* Group Header matching Image 1 */}
           {!collapsed && !isDark && (
-            <div className="flex items-center justify-between px-2 text-3xs font-mono text-[#8A8594] uppercase tracking-wider">
+            <div className="flex items-center justify-between px-2 text-[11.5px] font-mono text-[#8A8594] uppercase tracking-wider">
               <span>Performance</span>
               <ChevronDown className="w-3.5 h-3.5" />
             </div>
@@ -108,7 +108,7 @@ export default function Sidebar({
                   key={item.path}
                   to={item.path}
                   onClick={() => setMobileOpen(false)}
-                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl font-display text-xs sm:text-sm font-medium transition-all duration-150 ${
+                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl font-display text-[14px] sm:text-[14.5px] font-medium transition-all duration-150 ${
                     isActive
                       ? isDark
                         ? 'bg-[#D7FF64] text-[#0A0A0C] font-extrabold shadow-[0_0_20px_rgba(215,255,100,0.35)]'
@@ -119,7 +119,7 @@ export default function Sidebar({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Icon
-                      className={`w-4 h-4 sm:w-4.5 sm:h-4.5 flex-shrink-0 transition-transform group-hover:scale-105 ${
+                      className={`w-[18px] h-[18px] flex-shrink-0 transition-transform group-hover:scale-105 ${
                         isActive
                           ? isDark
                             ? 'text-[#0A0A0C] stroke-[2.5]'
@@ -133,7 +133,7 @@ export default function Sidebar({
                   {/* Badge count matching Image 1 ("Overview +12") */}
                   {!collapsed && item.badge && !isDark && (
                     <span
-                      className={`text-3xs font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                      className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
                         isActive
                           ? 'bg-[#52C41A]/20 text-[#52C41A]'
                           : 'bg-[#1C1726] text-[#8A8594]'
@@ -149,7 +149,7 @@ export default function Sidebar({
 
           {!collapsed && !isDark && (
             <div className="pt-2 border-t border-[#1F1C28] space-y-1">
-              <div className="flex items-center justify-between px-2 text-3xs font-mono text-[#8A8594] uppercase tracking-wider">
+              <div className="flex items-center justify-between px-2 text-[11.5px] font-mono text-[#8A8594] uppercase tracking-wider">
                 <span>Management</span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </div>
@@ -162,7 +162,7 @@ export default function Sidebar({
           {/* TQM Quality Target Status Widget */}
           {!collapsed && isDark && (
             <div className="p-3 rounded-2xl bg-[#14121A] border border-[#262230] space-y-2">
-              <div className="flex justify-between items-center text-3xs font-mono">
+              <div className="flex justify-between items-center text-[12px] font-mono">
                 <span className="text-[#8A8594]">TQM Quality Target</span>
                 <span className="text-[#D7FF64] font-bold">94% Compliant</span>
               </div>
@@ -171,7 +171,7 @@ export default function Sidebar({
               </div>
               <NavLink
                 to="/quality"
-                className="block text-center w-full mt-1 py-1 rounded-xl bg-transparent border border-[#2E283A] text-3xs font-mono text-[#A19BAA] hover:text-white hover:border-[#D7FF64] transition-all"
+                className="block text-center w-full mt-1 py-1 rounded-xl bg-transparent border border-[#2E283A] text-[12px] font-mono text-[#A19BAA] hover:text-white hover:border-[#D7FF64] transition-all"
               >
                 Quality Center
               </NavLink>
@@ -190,13 +190,13 @@ export default function Sidebar({
               ) : (
                 <>
                   <ChevronLeft className="w-4 h-4" />
-                  <span className="text-2xs font-mono">Collapse</span>
+                  <span className="text-[12.5px] font-mono">Collapse</span>
                 </>
               )}
             </button>
 
             {!collapsed && (
-              <span className="text-3xs font-mono text-[#6A6575]">v2.4.0</span>
+              <span className="text-[11.5px] font-mono text-[#6A6575]">v2.4.0</span>
             )}
           </div>
         </div>

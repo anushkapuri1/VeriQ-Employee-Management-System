@@ -64,6 +64,23 @@ export default {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
       },
+      fontSize: {
+        // Typography Design Tokens
+        'page-title': ['1.875rem', { lineHeight: '2.25rem', letterSpacing: '-0.02em', fontWeight: '700' }], // 30px
+        'page-title-sm': ['1.625rem', { lineHeight: '2rem', letterSpacing: '-0.02em', fontWeight: '700' }], // 26px
+        'section-title': ['1.25rem', { lineHeight: '1.75rem', fontWeight: '700' }], // 20px
+        'card-title': ['1.0625rem', { lineHeight: '1.5rem', fontWeight: '700' }], // 17px
+        'body-base': ['0.875rem', { lineHeight: '1.375rem' }], // 14px
+        'body-sm': ['0.8125rem', { lineHeight: '1.25rem' }], // 13px
+        'table-head': ['0.78125rem', { lineHeight: '1.125rem', letterSpacing: '0.05em', fontWeight: '700' }], // 12.5px
+        'table-cell': ['0.84375rem', { lineHeight: '1.25rem' }], // 13.5px
+        'caption': ['0.75rem', { lineHeight: '1.125rem' }], // 12px
+        'badge': ['0.71875rem', { lineHeight: '1rem', fontWeight: '600' }], // 11.5px
+        // Scaled Aliases for existing micro classes (preventing illegible 8-10px rendering)
+        '2xs': ['0.78125rem', { lineHeight: '1.125rem' }], // 12.5px
+        '3xs': ['0.75rem', { lineHeight: '1.05rem' }], // 12px
+        '4xs': ['0.71875rem', { lineHeight: '1rem' }], // 11.5px
+      },
       boxShadow: {
         'card': '0 1px 3px 0 rgba(36, 21, 47, 0.05), 0 1px 2px -1px rgba(36, 21, 47, 0.05)',
         'card-hover': '0 8px 16px -4px rgba(36, 21, 47, 0.08), 0 4px 6px -2px rgba(36, 21, 47, 0.04)',

@@ -90,10 +90,10 @@ export default function DataQuality() {
       {/* ── Header ──────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
             Data Quality Center
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted mt-1">
             Mathematical precision and defect tracking using Total Quality Management benchmarks
           </p>
         </div>
@@ -171,25 +171,25 @@ export default function DataQuality() {
       <Card dark className="p-6">
         <div className="flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2 text-center md:text-left">
-            <span className="text-2xs font-mono uppercase text-lime tracking-widest font-bold">
+            <span className="text-[12px] font-mono uppercase text-lime tracking-widest font-bold">
               Aggregate Metric
             </span>
-            <h3 className="font-display font-extrabold text-2xl text-ivory">
+            <h3 className="font-display font-extrabold text-[22px] text-ivory">
               VeriQ Composite Quality Index
             </h3>
-            <p className="text-xs text-muted-light max-w-xl leading-relaxed">
+            <p className="text-[13.5px] text-muted-light max-w-xl leading-relaxed">
               Calculated via weighted formula: (Completeness × 0.35) + (Validity × 0.30) + (Uniqueness × 0.20) + (Consistency × 0.15).
             </p>
           </div>
 
           <div className="flex items-center gap-6">
-            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-plum-700">
-              <span className="text-2xs font-mono text-muted-light block">TARGET</span>
-              <span className="font-mono text-xl font-bold text-ivory">90.0%</span>
+            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-plum-700 min-w-[100px]">
+              <span className="text-[12px] font-mono text-muted-light block font-semibold mb-1">TARGET</span>
+              <span className="font-mono text-[22px] font-bold text-ivory">90.0%</span>
             </div>
-            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-lime/40 shadow-lime-glow">
-              <span className="text-2xs font-mono text-lime block font-bold">CURRENT</span>
-              <span className="font-mono text-3xl font-black text-lime">{overall}%</span>
+            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-lime/40 shadow-lime-glow min-w-[120px]">
+              <span className="text-[12px] font-mono text-lime block font-bold mb-1">CURRENT</span>
+              <span className="font-mono text-[34px] font-black text-lime leading-none">{overall}%</span>
             </div>
           </div>
         </div>
@@ -204,7 +204,7 @@ export default function DataQuality() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="form-input text-xs py-1"
+              className="form-input text-[14px] py-1.5"
             >
               <option value="">All Statuses</option>
               <option value="Open">Open</option>
@@ -226,16 +226,16 @@ export default function DataQuality() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-left text-[13.5px] border-collapse">
               <thead>
-                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-2xs uppercase tracking-wider text-muted">
-                  <th className="py-3 px-4">Employee</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Severity</th>
-                  <th className="py-3 px-4">Description</th>
-                  <th className="py-3 px-4">Suggested Correction</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-center">Remediation</th>
+                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-[12.5px] uppercase tracking-wider text-muted">
+                  <th className="py-3.5 px-4 font-bold">Employee</th>
+                  <th className="py-3.5 px-4 font-bold">Category</th>
+                  <th className="py-3.5 px-4 font-bold">Severity</th>
+                  <th className="py-3.5 px-4 font-bold">Description</th>
+                  <th className="py-3.5 px-4 font-bold">Suggested Correction</th>
+                  <th className="py-3.5 px-4 font-bold">Status</th>
+                  <th className="py-3.5 px-4 text-center font-bold">Remediation</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60">
@@ -244,35 +244,35 @@ export default function DataQuality() {
                     key={issue.id}
                     className="hover:bg-ivory-50 dark:hover:bg-charcoal-700/30 transition-colors"
                   >
-                    <td className="py-3 px-4">
-                      <p className="font-bold text-charcoal-900 dark:text-ivory">
+                    <td className="py-3.5 px-4">
+                      <p className="font-bold text-[14px] text-charcoal-900 dark:text-ivory">
                         {issue.employee_name || 'System Record'}
                       </p>
-                      <span className="font-mono text-2xs text-plum-900 dark:text-lime">
+                      <span className="font-mono text-[12.5px] text-plum-900 dark:text-lime font-medium">
                         {issue.employee_id || `ID: ${issue.db_employee_id}`}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-semibold text-charcoal-800 dark:text-ivory-100">
+                    <td className="py-3.5 px-4 font-semibold text-[13.5px] text-charcoal-800 dark:text-ivory-100">
                       {issue.category}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
                       <Badge variant={issue.severity}>{issue.severity}</Badge>
                     </td>
-                    <td className="py-3 px-4 text-muted leading-relaxed max-w-xs">
+                    <td className="py-3.5 px-4 text-[13px] text-muted leading-relaxed max-w-xs">
                       {issue.description}
                     </td>
-                    <td className="py-3 px-4 text-charcoal-700 dark:text-ivory-200 font-medium max-w-xs">
+                    <td className="py-3.5 px-4 text-[13px] text-charcoal-700 dark:text-ivory-200 font-medium max-w-xs">
                       {issue.suggested_correction || 'Review record details'}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
                       <Badge variant={issue.status}>{issue.status}</Badge>
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         {issue.status !== 'Reviewed' && (
                           <button
                             onClick={() => handleResolveIssue(issue.id, 'Reviewed')}
-                            className="px-2 py-1 rounded-lg text-2xs font-mono font-semibold border border-lavender/40 text-lavender-dark dark:text-lavender hover:bg-lavender/10"
+                            className="px-2.5 py-1 rounded-lg text-[12px] font-mono font-semibold border border-lavender/40 text-lavender-dark dark:text-lavender hover:bg-lavender/10"
                             title="Mark as reviewed"
                           >
                             Mark Reviewed
@@ -281,15 +281,15 @@ export default function DataQuality() {
                         {issue.status !== 'Resolved' && (
                           <button
                             onClick={() => handleResolveIssue(issue.id, 'Resolved')}
-                            className="px-2 py-1 rounded-lg text-2xs font-mono font-semibold bg-teal text-plum-950 hover:bg-teal-dark"
+                            className="px-2.5 py-1 rounded-lg text-[12px] font-mono font-semibold bg-teal text-plum-950 hover:bg-teal-dark"
                             title="Resolve defect"
                           >
                             Resolve
                           </button>
                         )}
                         {issue.status === 'Resolved' && (
-                          <span className="text-2xs font-mono text-teal flex items-center gap-1">
-                            <Check className="w-3.5 h-3.5" /> Resolved
+                          <span className="text-[12.5px] font-mono text-teal flex items-center gap-1 font-semibold">
+                            <Check className="w-4 h-4" /> Resolved
                           </span>
                         )}
                       </div>
@@ -310,51 +310,51 @@ export default function DataQuality() {
         subtitle="Transparent documentation of all scoring algorithms implemented in VeriQ"
         maxWidth="max-w-2xl"
       >
-        <div className="space-y-4 text-xs font-sans">
+        <div className="space-y-4 text-[13.5px] font-sans">
           <div className="p-3.5 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 space-y-1">
-            <h4 className="font-display font-bold text-sm text-plum-900 dark:text-lime">
+            <h4 className="font-display font-bold text-[15px] text-plum-900 dark:text-lime">
               Overall Quality Score (Weighted)
             </h4>
-            <div className="font-mono text-xs bg-white dark:bg-charcoal-800 p-2.5 rounded-lg border border-canvas-border dark:border-charcoal-700 text-charcoal dark:text-ivory">
+            <div className="font-mono text-[13px] bg-white dark:bg-charcoal-800 p-3 rounded-lg border border-canvas-border dark:border-charcoal-700 text-charcoal dark:text-ivory">
               Overall = (Completeness × 0.35) + (Validity × 0.30) + (Uniqueness × 0.20) + (Consistency × 0.15)
             </div>
           </div>
 
-          <div className="space-y-3 font-mono text-2xs">
-            <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-lavender-dark dark:text-lavender font-bold block uppercase">
+          <div className="space-y-3 font-mono text-[13px]">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
+              <span className="text-lavender-dark dark:text-lavender font-bold block uppercase text-[12.5px]">
                 1. Completeness Percentage
               </span>
               <p className="text-charcoal dark:text-ivory">
                 Completeness = (Total Populated Required Fields / Total Mandatory Fields Examined) × 100
               </p>
-              <p className="text-muted">Mandatory fields: name, email, phone, department, designation, joining date, salary, status.</p>
+              <p className="text-muted text-[12.5px]">Mandatory fields: name, email, phone, department, designation, joining date, salary, status.</p>
             </div>
 
-            <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-teal font-bold block uppercase">2. Validity Percentage</span>
+            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
+              <span className="text-teal font-bold block uppercase text-[12.5px]">2. Validity Percentage</span>
               <p className="text-charcoal dark:text-ivory">
                 Validity = (Records Passing Format &amp; Bounds Constraints / Total Records) × 100
               </p>
-              <p className="text-muted">Constraints: RFC-5322 email regex, 7-15 digit phone, salary &gt; 0, joining date ≤ today.</p>
+              <p className="text-muted text-[12.5px]">Constraints: RFC-5322 email regex, 7-15 digit phone, salary &gt; 0, joining date ≤ today.</p>
             </div>
 
-            <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-lime-dark dark:text-lime font-bold block uppercase">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
+              <span className="text-lime-dark dark:text-lime font-bold block uppercase text-[12.5px]">
                 3. Uniqueness Percentage
               </span>
               <p className="text-charcoal dark:text-ivory">
                 Uniqueness = (Count of Distinct Email Identifiers / Total Records) × 100
               </p>
-              <p className="text-muted">Prevents duplicate employees and cross-department identity collisions.</p>
+              <p className="text-muted text-[12.5px]">Prevents duplicate employees and cross-department identity collisions.</p>
             </div>
 
-            <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-coral font-bold block uppercase">4. Consistency Percentage</span>
+            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
+              <span className="text-coral font-bold block uppercase text-[12.5px]">4. Consistency Percentage</span>
               <p className="text-charcoal dark:text-ivory">
                 Consistency = (Records Linked to Active Departments / Total Records) × 100
               </p>
-              <p className="text-muted">Ensures relational foreign key integrity across organizational entities.</p>
+              <p className="text-muted text-[12.5px]">Ensures relational foreign key integrity across organizational entities.</p>
             </div>
           </div>
 

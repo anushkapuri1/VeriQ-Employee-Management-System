@@ -220,7 +220,7 @@ export default function EmployeeFormModal({
 
           {/* Department Select */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold tracking-wide uppercase text-charcoal-700 dark:text-ivory-200">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
               Department <span className="text-coral">*</span>
             </label>
             <select
@@ -237,7 +237,7 @@ export default function EmployeeFormModal({
               ))}
             </select>
             {errors.department_id && (
-              <p className="text-xs font-medium text-coral">{errors.department_id}</p>
+              <p className="text-[12.5px] font-medium text-coral">{errors.department_id}</p>
             )}
           </div>
 
@@ -280,7 +280,7 @@ export default function EmployeeFormModal({
 
           {/* Status */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold tracking-wide uppercase text-charcoal-700 dark:text-ivory-200">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
               Employment Status <span className="text-coral">*</span>
             </label>
             <select

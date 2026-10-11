@@ -195,16 +195,16 @@ export default function VeriqDashboard({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="font-display font-black text-2xl sm:text-3xl text-charcoal-900 dark:text-white tracking-tight">
+            <h1 className="font-display font-black veriq-page-title text-charcoal-900 dark:text-white tracking-tight">
               Operational Overview
             </h1>
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D7FF64]/20 border border-[#D7FF64]/40 text-[#24152F] dark:text-[#D7FF64] text-3xs font-mono font-bold">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D7FF64]/20 border border-[#D7FF64]/40 text-[#24152F] dark:text-[#D7FF64] text-[12px] font-mono font-bold">
               ● TQM v2.4
             </span>
           </div>
           <div className="flex items-center gap-2 mt-1">
             <span className="w-2 h-2 rounded-full bg-[#D7FF64] animate-pulse" />
-            <p className="text-xs text-muted-dark dark:text-[#8A8594] font-medium font-sans">
+            <p className="text-[13.5px] text-muted-dark dark:text-[#8A8594] font-medium font-sans">
               {currentDateStr} · {totalEmployees} employee records monitored in SQLite
             </p>
           </div>
@@ -213,13 +213,13 @@ export default function VeriqDashboard({
         {/* Toolbar: Search, Period Filter, Run Scan & Actions */}
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-muted-dark dark:text-[#8A8594] absolute left-3 top-2.5 pointer-events-none" />
+            <Search className="w-4 h-4 text-muted-dark dark:text-[#8A8594] absolute left-3 top-2.5 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search staff, dept, ID..."
-              className="pl-8 pr-4 py-1.5 text-xs rounded-full bg-white dark:bg-[#16151C] border border-[#DDD7C9] dark:border-[#282534] text-charcoal-900 dark:text-white placeholder-muted-dark dark:placeholder-[#8A8594] focus:outline-none focus:border-[#24152F] dark:focus:border-[#D7FF64] transition-all w-48 sm:w-60 shadow-xs"
+              className="pl-9 pr-4 py-1.5 text-[13.5px] rounded-full bg-white dark:bg-[#16151C] border border-[#DDD7C9] dark:border-[#282534] text-charcoal-900 dark:text-white placeholder-muted-dark dark:placeholder-[#8A8594] focus:outline-none focus:border-[#24152F] dark:focus:border-[#D7FF64] transition-all w-48 sm:w-60 shadow-xs"
             />
           </div>
 
@@ -229,7 +229,7 @@ export default function VeriqDashboard({
               <button
                 key={p}
                 onClick={() => setPeriod(p)}
-                className={`px-3 py-1 rounded-full text-2xs font-semibold capitalize transition-all ${
+                className={`px-3 py-1 rounded-full text-[12.5px] font-semibold capitalize transition-all ${
                   period === p
                     ? 'bg-[#D7FF64] text-[#0E0716] font-extrabold shadow-xs'
                     : 'text-muted-dark dark:text-[#8A8594] hover:text-charcoal-900 dark:hover:text-white'
@@ -351,42 +351,42 @@ export default function VeriqDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#E8E2D2] dark:border-[#282534]">
               <div>
-                <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Employee Overview
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
                   Real-time workforce health status
                 </p>
               </div>
               <button
                 onClick={() => navigate('/employees')}
-                className="text-2xs font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
+                className="text-[12.5px] font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
               >
                 Directory →
               </button>
             </div>
 
             {/* 4 Status Rows */}
-            <div className="space-y-3 pt-3">
+            <div className="space-y-3.5 pt-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-[#D7FF64] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full bg-[#D7FF64] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
                     W
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-charcoal-900 dark:text-white leading-tight">
+                    <p className="text-[13.5px] font-bold text-charcoal-900 dark:text-white leading-tight">
                       Total Employees
                     </p>
-                    <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                    <p className="text-[12px] text-muted-dark dark:text-[#8A8594]">
                       {activeEmployees} active in SQLite
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-mono font-bold bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]">
                     ● Active
                   </span>
-                  <span className="block text-3xs font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
+                  <span className="block text-[12px] font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
                     {totalEmployees} staff
                   </span>
                 </div>
@@ -394,23 +394,23 @@ export default function VeriqDashboard({
 
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-[#8CA2FF] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full bg-[#8CA2FF] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
                     V
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-charcoal-900 dark:text-white leading-tight">
+                    <p className="text-[13.5px] font-bold text-charcoal-900 dark:text-white leading-tight">
                       Valid Records
                     </p>
-                    <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                    <p className="text-[12px] text-muted-dark dark:text-[#8A8594]">
                       100% field compliance
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-mono font-bold bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]">
                     ● Verified
                   </span>
-                  <span className="block text-3xs font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
+                  <span className="block text-[12px] font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
                     {completeRecords} records
                   </span>
                 </div>
@@ -418,21 +418,21 @@ export default function VeriqDashboard({
 
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-[#FFDE8A] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full bg-[#FFDE8A] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
                     R
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-charcoal-900 dark:text-white leading-tight">
+                    <p className="text-[13.5px] font-bold text-charcoal-900 dark:text-white leading-tight">
                       Requires Review
                     </p>
-                    <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                    <p className="text-[12px] text-muted-dark dark:text-[#8A8594]">
                       {incompleteRecords > 0 ? `${incompleteRecords} issues pending` : 'Zero open defects'}
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-mono font-bold ${
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold ${
                       incompleteRecords > 0
                         ? 'bg-[#FFDE8A]/20 text-[#EAB308]'
                         : 'bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]'
@@ -440,7 +440,7 @@ export default function VeriqDashboard({
                   >
                     ● {incompleteRecords > 0 ? 'Pending' : 'Clean'}
                   </span>
-                  <span className="block text-3xs font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
+                  <span className="block text-[12px] font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
                     {incompleteRecords} flagged
                   </span>
                 </div>
@@ -448,23 +448,23 @@ export default function VeriqDashboard({
 
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-[#FFA8A8] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full bg-[#FFA8A8] text-[#0E0716] font-display font-black text-xs flex items-center justify-center">
                     Q
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-charcoal-900 dark:text-white leading-tight">
+                    <p className="text-[13.5px] font-bold text-charcoal-900 dark:text-white leading-tight">
                       Quality Intercepts
                     </p>
-                    <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                    <p className="text-[12px] text-muted-dark dark:text-[#8A8594]">
                       Pre-ingestion errors blocked
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-mono font-bold bg-[#38BDF8]/20 text-[#38BDF8]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold bg-[#38BDF8]/20 text-[#38BDF8]">
                     ● Guarded
                   </span>
-                  <span className="block text-3xs font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
+                  <span className="block text-[12px] font-mono text-muted-dark dark:text-[#8A8594] mt-0.5">
                     {errorsPrevented} blocked
                   </span>
                 </div>
@@ -472,7 +472,7 @@ export default function VeriqDashboard({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-4xs font-mono text-muted-dark dark:text-[#6B6575]">
+          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-[11.5px] font-mono text-muted-dark dark:text-[#6B6575]">
             <span>Continuous TQM Guard</span>
             <span className="text-[#2E7D32] dark:text-[#D7FF64]">Zero-Defect Protocol</span>
           </div>
@@ -483,41 +483,41 @@ export default function VeriqDashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         {/* KPI 1: Total Employees */}
         <div className="rounded-2xl p-5 bg-[#E8FCE8] dark:bg-[#16151C] border border-[#C3EFCB] dark:border-[#282534] shadow-xs transition-all hover:-translate-y-0.5">
-          <span className="text-xs font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
+          <span className="text-[13.5px] font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
             Total Employees
           </span>
           <div className="font-display font-black text-3xl sm:text-4xl text-charcoal-900 dark:text-white mt-1.5 tracking-tight">
             {totalEmployees.toLocaleString()}
           </div>
           <div className="flex items-center gap-1.5 mt-2.5">
-            <span className="inline-flex items-center gap-0.5 text-2xs font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
-              <ArrowUpRight className="w-3 h-3" />
+            <span className="inline-flex items-center gap-0.5 text-[12px] font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
+              <ArrowUpRight className="w-3.5 h-3.5" />
               {activeEmployees} Active
             </span>
-            <span className="text-3xs text-muted-dark dark:text-[#7A7584]">in SQLite</span>
+            <span className="text-[12px] text-muted-dark dark:text-[#7A7584]">in SQLite</span>
           </div>
         </div>
 
         {/* KPI 2: Valid Records */}
         <div className="rounded-2xl p-5 bg-[#FFFDE8] dark:bg-[#16151C] border border-[#F2EBB8] dark:border-[#282534] shadow-xs transition-all hover:-translate-y-0.5">
-          <span className="text-xs font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
+          <span className="text-[13.5px] font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
             Valid Records
           </span>
           <div className="font-display font-black text-3xl sm:text-4xl text-charcoal-900 dark:text-white mt-1.5 tracking-tight">
             {completeRecords.toLocaleString()}
           </div>
           <div className="flex items-center gap-1.5 mt-2.5">
-            <span className="inline-flex items-center gap-0.5 text-2xs font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
-              <CheckCircle className="w-3 h-3" />
+            <span className="inline-flex items-center gap-0.5 text-[12px] font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
+              <CheckCircle className="w-3.5 h-3.5" />
               {totalEmployees ? Math.round((completeRecords / totalEmployees) * 100) : 0}% Compliant
             </span>
-            <span className="text-3xs text-muted-dark dark:text-[#7A7584]">100% verified</span>
+            <span className="text-[12px] text-muted-dark dark:text-[#7A7584]">100% verified</span>
           </div>
         </div>
 
         {/* KPI 3: Needs Review */}
         <div className="rounded-2xl p-5 bg-[#FFF0F0] dark:bg-[#16151C] border border-[#FFD0D0] dark:border-[#282534] shadow-xs transition-all hover:-translate-y-0.5">
-          <span className="text-xs font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
+          <span className="text-[13.5px] font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
             Needs Review
           </span>
           <div className="font-display font-black text-3xl sm:text-4xl text-charcoal-900 dark:text-white mt-1.5 tracking-tight">
@@ -525,7 +525,7 @@ export default function VeriqDashboard({
           </div>
           <div className="flex items-center gap-1.5 mt-2.5">
             <span
-              className={`inline-flex items-center gap-0.5 text-2xs font-mono font-bold ${
+              className={`inline-flex items-center gap-0.5 text-[12px] font-mono font-bold ${
                 incompleteRecords > 0
                   ? 'text-[#E53935] dark:text-[#FF7070]'
                   : 'text-[#2E7D32] dark:text-[#D7FF64]'
@@ -533,34 +533,34 @@ export default function VeriqDashboard({
             >
               {incompleteRecords > 0 ? (
                 <>
-                  <AlertTriangle className="w-3 h-3" />
+                  <AlertTriangle className="w-3.5 h-3.5" />
                   {incompleteRecords} flagged
                 </>
               ) : (
                 <>
-                  <CheckCircle className="w-3 h-3" />
+                  <CheckCircle className="w-3.5 h-3.5" />
                   Zero open flaws
                 </>
               )}
             </span>
-            <span className="text-3xs text-muted-dark dark:text-[#7A7584]">audit scope</span>
+            <span className="text-[12px] text-muted-dark dark:text-[#7A7584]">audit scope</span>
           </div>
         </div>
 
         {/* KPI 4: Overall Data Quality Score */}
         <div className="rounded-2xl p-5 bg-[#F0F8FF] dark:bg-[#16151C] border border-[#D0E8FF] dark:border-[#282534] shadow-xs transition-all hover:-translate-y-0.5">
-          <span className="text-xs font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
+          <span className="text-[13.5px] font-semibold text-charcoal-700 dark:text-[#A19BAA] block">
             Overall Quality Score
           </span>
           <div className="font-display font-black text-3xl sm:text-4xl text-charcoal-900 dark:text-white mt-1.5 tracking-tight">
             {overallScore}%
           </div>
           <div className="flex items-center gap-1.5 mt-2.5">
-            <span className="inline-flex items-center gap-0.5 text-2xs font-mono font-bold text-[#1E88E5] dark:text-[#58D6C5]">
-              <TrendingUp className="w-3 h-3" />
+            <span className="inline-flex items-center gap-0.5 text-[12px] font-mono font-bold text-[#1E88E5] dark:text-[#58D6C5]">
+              <TrendingUp className="w-3.5 h-3.5" />
               Deming Standard
             </span>
-            <span className="text-3xs text-muted-dark dark:text-[#7A7584]">composite index</span>
+            <span className="text-[12px] text-muted-dark dark:text-[#7A7584]">composite index</span>
           </div>
         </div>
       </div>
@@ -572,10 +572,10 @@ export default function VeriqDashboard({
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-display font-bold text-sm sm:text-base text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Employee Record Trends
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594] mt-0.5">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594] mt-0.5">
                   Historical Deming data-quality &amp; record verification index over time
                 </p>
               </div>
@@ -590,7 +590,7 @@ export default function VeriqDashboard({
                   <button
                     key={tab.id}
                     onClick={() => setTrendMetric(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg text-3xs font-mono capitalize tracking-wide transition-all ${
+                    className={`px-3 py-1 rounded-lg text-[12px] font-mono capitalize tracking-wide transition-all ${
                       trendMetric === tab.id
                         ? 'bg-[#24152F] dark:bg-[#D7FF64] text-white dark:text-[#0E0716] font-bold shadow-xs'
                         : 'bg-[#F2EEE4] dark:bg-[#201D28] text-muted-dark dark:text-[#8A8594] hover:text-charcoal-900 dark:hover:text-white'
@@ -615,12 +615,12 @@ export default function VeriqDashboard({
                 </defs>
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: '#817C85', fontSize: 10 }}
+                  tick={{ fill: '#817C85', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fill: '#817C85', fontSize: 10 }}
+                  tick={{ fill: '#817C85', fontSize: 11 }}
                   domain={[60, 100]}
                   axisLine={false}
                   tickLine={false}
@@ -631,7 +631,7 @@ export default function VeriqDashboard({
                     borderColor: '#2F2A3D',
                     borderRadius: '0.75rem',
                     color: '#D7FF64',
-                    fontSize: '11px',
+                    fontSize: '12px',
                     fontFamily: 'monospace',
                   }}
                 />
@@ -647,7 +647,7 @@ export default function VeriqDashboard({
             </ResponsiveContainer>
           </div>
 
-          <div className="flex items-center justify-between text-3xs font-mono text-muted-dark dark:text-[#8A8594] pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-2">
+          <div className="flex items-center justify-between text-[12px] font-mono text-muted-dark dark:text-[#8A8594] pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-2">
             <span>Aggregated Deming metric snapshots</span>
             <span className="text-[#2E7D32] dark:text-[#D7FF64] font-bold">
               Current: {overallScore}%
@@ -658,10 +658,10 @@ export default function VeriqDashboard({
         {/* Right: Validation Pass Rate & Common Errors (Col span 5 on lg, 4 on xl) */}
         <div className="lg:col-span-5 xl:col-span-4 rounded-3xl bg-white dark:bg-[#16151C] border border-[#E8E2D2] dark:border-[#282534] p-5 sm:p-6 shadow-xs flex flex-col justify-between">
           <div>
-            <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-white">
+            <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
               Validation Pass Rate
             </h3>
-            <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+            <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
               Pre-ingestion constraint verification
             </p>
 
@@ -703,7 +703,7 @@ export default function VeriqDashboard({
                       x="120"
                       y="114"
                       textAnchor="middle"
-                      className="font-mono text-xs font-semibold fill-muted-dark dark:fill-[#8A8594]"
+                      className="font-mono text-[12.5px] font-semibold fill-muted-dark dark:fill-[#8A8594]"
                     >
                       constraints satisfied
                     </text>
@@ -711,7 +711,7 @@ export default function VeriqDashboard({
                 </div>
 
                 {/* Validation Summary Row */}
-                <div className="flex flex-wrap items-center justify-between sm:justify-center gap-3 sm:gap-6 py-2.5 px-3 my-3 rounded-xl bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2] dark:border-[#282534] text-xs font-mono">
+                <div className="flex flex-wrap items-center justify-between sm:justify-center gap-3 sm:gap-6 py-2.5 px-3 my-3 rounded-xl bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2] dark:border-[#282534] text-[13px] font-mono">
                   <div className="flex items-center gap-1.5 font-bold text-[#2E7D32] dark:text-[#D7FF64]">
                     <span className="w-2 h-2 rounded-full bg-[#D7FF64] flex-shrink-0" />
                     <span>{passedValChecks} Passed</span>
@@ -730,10 +730,10 @@ export default function VeriqDashboard({
                 <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#F8F5ED] dark:bg-[#1E1B26] text-muted-dark dark:text-[#8A8594] mb-2">
                   <ShieldCheck className="w-6 h-6" />
                 </div>
-                <p className="text-xs font-mono font-bold text-charcoal-800 dark:text-white">
+                <p className="text-[13.5px] font-mono font-bold text-charcoal-800 dark:text-white">
                   No validation data yet
                 </p>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594] mt-0.5">
+                <p className="text-[12px] text-muted-dark dark:text-[#8A8594] mt-0.5">
                   Execute test records in Validation Lab
                 </p>
               </div>
@@ -742,10 +742,10 @@ export default function VeriqDashboard({
             {/* TOP QUALITY GATE TRIGGERS */}
             <div className="pt-2 space-y-2">
               <div className="flex items-center justify-between">
-                <h4 className="text-2xs font-mono font-bold tracking-wider text-charcoal-700 dark:text-[#A19BAA] uppercase">
+                <h4 className="text-[12.5px] font-mono font-bold tracking-wider text-charcoal-700 dark:text-[#A19BAA] uppercase">
                   TOP QUALITY GATE TRIGGERS
                 </h4>
-                <span className="text-4xs font-mono text-muted-dark dark:text-[#6B6575]">
+                <span className="text-[11.5px] font-mono text-muted-dark dark:text-[#6B6575]">
                   Frequency
                 </span>
               </div>
@@ -754,18 +754,18 @@ export default function VeriqDashboard({
                 {commonErrors.map((trig, idx) => (
                   <div
                     key={trig.name || idx}
-                    className="flex items-center justify-between gap-3 py-1.5 px-3 rounded-lg bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2]/60 dark:border-[#282534]/70 transition-colors hover:border-[#D7FF64]/40 text-xs font-mono"
+                    className="flex items-center justify-between gap-3 py-2 px-3 rounded-lg bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2]/60 dark:border-[#282534]/70 transition-colors hover:border-[#D7FF64]/40 text-[13px] font-mono"
                   >
                     <span className="text-charcoal-800 dark:text-[#C5BFD0] font-medium truncate flex-1 leading-snug">
                       {trig.name}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[#EAE5D8] dark:bg-[#2A2638] text-charcoal-900 dark:text-[#D7FF64] font-bold text-2xs min-w-[36px] text-center flex-shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[#EAE5D8] dark:bg-[#2A2638] text-charcoal-900 dark:text-[#D7FF64] font-bold text-[12px] min-w-[36px] text-center flex-shrink-0">
                       {trig.count}
                     </span>
                   </div>
                 ))}
                 {commonErrors.length === 0 && (
-                  <p className="text-xs font-mono text-muted-dark py-2 text-center">
+                  <p className="text-[13px] font-mono text-muted-dark py-2 text-center">
                     No quality gate triggers recorded.
                   </p>
                 )}
@@ -782,16 +782,16 @@ export default function VeriqDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#E8E2D2] dark:border-[#282534]">
               <div>
-                <h3 className="font-display font-bold text-sm sm:text-base text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Recently Updated Employees
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
                   Latest modifications tracked and validated in the system
                 </p>
               </div>
               <button
                 onClick={() => navigate('/employees')}
-                className="text-2xs font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
+                className="text-[12.5px] font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
               >
                 All Staff →
               </button>
@@ -799,14 +799,14 @@ export default function VeriqDashboard({
 
             {/* Table */}
             <div className="overflow-x-auto pt-2">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-left border-collapse text-[13.5px]">
                 <thead>
-                  <tr className="border-b border-[#E8E2D2] dark:border-[#282534] text-3xs font-mono text-muted-dark dark:text-[#8A8594] uppercase tracking-wider">
-                    <th className="py-2.5 pr-3">Employee</th>
-                    <th className="py-2.5 px-3">Department</th>
-                    <th className="py-2.5 px-3">Designation</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 pl-3 text-right">Updated</th>
+                  <tr className="border-b border-[#E8E2D2] dark:border-[#282534] text-[12.5px] font-mono text-muted-dark dark:text-[#8A8594] uppercase tracking-wider font-bold">
+                    <th className="py-3 pr-3 font-bold">Employee</th>
+                    <th className="py-3 px-3 font-bold">Department</th>
+                    <th className="py-3 px-3 font-bold">Designation</th>
+                    <th className="py-3 px-3 font-bold">Status</th>
+                    <th className="py-3 pl-3 text-right font-bold">Updated</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E8E2D2]/50 dark:divide-[#282534]/50">
@@ -816,30 +816,30 @@ export default function VeriqDashboard({
                       className="hover:bg-[#F8F5ED]/50 dark:hover:bg-[#201D28]/50 transition-colors cursor-pointer"
                       onClick={() => navigate('/employees')}
                     >
-                      <td className="py-2.5 pr-3">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-[#24152F] dark:bg-[#D7FF64] text-[#D7FF64] dark:text-[#0E0716] font-display font-bold text-3xs flex items-center justify-center flex-shrink-0">
+                      <td className="py-3 pr-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-[#24152F] dark:bg-[#D7FF64] text-[#D7FF64] dark:text-[#0E0716] font-display font-bold text-xs flex items-center justify-center flex-shrink-0">
                             {emp.full_name?.charAt(0)}
                           </div>
                           <div>
-                            <p className="font-bold text-charcoal-900 dark:text-white truncate max-w-[140px]">
+                            <p className="font-bold text-[13.5px] text-charcoal-900 dark:text-white truncate max-w-[150px]">
                               {emp.full_name}
                             </p>
-                            <span className="text-4xs font-mono text-muted-dark dark:text-[#7A7584]">
+                            <span className="text-[12px] font-mono text-muted-dark dark:text-[#7A7584]">
                               {emp.employee_id}
                             </span>
                           </div>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-charcoal-700 dark:text-[#C5BFD0]">
+                      <td className="py-3 px-3 text-[13px] text-charcoal-700 dark:text-[#C5BFD0]">
                         {emp.department_name || 'Engineering'}
                       </td>
-                      <td className="py-2.5 px-3 text-charcoal-600 dark:text-[#9A94A4]">
+                      <td className="py-3 px-3 text-[13px] text-charcoal-600 dark:text-[#9A94A4]">
                         {emp.designation}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-3 px-3">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-4xs font-mono font-bold ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-mono font-bold ${
                             emp.status === 'Active'
                               ? 'bg-[#E8FCE8] dark:bg-[#D7FF64]/15 text-[#2E7D32] dark:text-[#D7FF64]'
                               : emp.status === 'On Leave'
@@ -850,14 +850,14 @@ export default function VeriqDashboard({
                           ● {emp.status}
                         </span>
                       </td>
-                      <td className="py-2.5 pl-3 text-right font-mono text-3xs text-muted-dark dark:text-[#7A7584]">
+                      <td className="py-3 pl-3 text-right font-mono text-[12px] text-muted-dark dark:text-[#7A7584]">
                         {emp.updated_at ? formatTimeAgo(emp.updated_at) : 'Active'}
                       </td>
                     </tr>
                   ))}
                   {displayedEmployees.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-xs font-mono text-muted-dark">
+                      <td colSpan={5} className="py-8 text-center text-[13px] font-mono text-muted-dark">
                         No employee records found.
                       </td>
                     </tr>
@@ -873,20 +873,20 @@ export default function VeriqDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#E8E2D2] dark:border-[#282534]">
               <div>
-                <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Department Distribution
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
                   Headcount allocation across workforce
                 </p>
               </div>
-              <span className="text-3xs font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
+              <span className="text-[12px] font-mono font-bold text-[#2E7D32] dark:text-[#D7FF64]">
                 {deptDist.length} Departments
               </span>
             </div>
 
             {/* Department Progress Bars */}
-            <div className="space-y-3 pt-3">
+            <div className="space-y-3.5 pt-3">
               {deptDist.slice(0, 5).map((d, idx) => {
                 const share = totalEmployees ? Math.round((d.count / totalEmployees) * 100) : 20;
                 const colors = ['bg-[#D7FF64]', 'bg-[#8CA2FF]', 'bg-[#FFDE8A]', 'bg-[#58D6C5]', 'bg-[#FF735C]'];
@@ -894,7 +894,7 @@ export default function VeriqDashboard({
 
                 return (
                   <div key={d.name || idx}>
-                    <div className="flex justify-between items-center text-3xs font-mono mb-1">
+                    <div className="flex justify-between items-center text-[12.5px] font-mono mb-1">
                       <span className="font-bold text-charcoal-900 dark:text-white truncate max-w-[180px]">
                         {d.name}
                       </span>
@@ -909,14 +909,14 @@ export default function VeriqDashboard({
                 );
               })}
               {deptDist.length === 0 && (
-                <p className="text-xs font-mono text-muted-dark py-4 text-center">
+                <p className="text-[13px] font-mono text-muted-dark py-4 text-center">
                   No department distribution records.
                 </p>
               )}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-4xs font-mono text-muted-dark dark:text-[#6B6575]">
+          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-[11.5px] font-mono text-muted-dark dark:text-[#6B6575]">
             <span>Workforce diversity index</span>
             <span className="text-charcoal-900 dark:text-white font-bold">{totalEmployees} Total Staff</span>
           </div>
@@ -930,21 +930,21 @@ export default function VeriqDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#E8E2D2] dark:border-[#282534]">
               <div>
-                <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Daily Data Activity
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
                   Employee records created, updated, and validation checks executed
                 </p>
               </div>
-              <span className="text-3xs font-mono text-muted-dark dark:text-[#8A8594]">
+              <span className="text-[12px] font-mono text-muted-dark dark:text-[#8A8594]">
                 Last 6 weeks
               </span>
             </div>
 
             {/* Heatmap Grid */}
             <div className="py-3 space-y-1.5">
-              <div className="grid grid-cols-7 gap-1.5 text-center text-4xs font-mono text-muted-dark dark:text-[#8A8594]">
+              <div className="grid grid-cols-7 gap-1.5 text-center text-[11.5px] font-mono text-muted-dark dark:text-[#8A8594] font-semibold">
                 {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, idx) => (
                   <span key={idx}>{d}</span>
                 ))}
@@ -965,7 +965,7 @@ export default function VeriqDashboard({
           </div>
 
           {/* Legend */}
-          <div className="flex items-center justify-between text-4xs font-mono text-muted-dark dark:text-[#8A8594] pt-3 border-t border-[#E8E2D2] dark:border-[#282534]">
+          <div className="flex items-center justify-between text-[11.5px] font-mono text-muted-dark dark:text-[#8A8594] pt-3 border-t border-[#E8E2D2] dark:border-[#282534]">
             <span>Less</span>
             <div className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-xs bg-[#EAE5D8] dark:bg-[#221F2B]" />
@@ -982,16 +982,16 @@ export default function VeriqDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-[#E8E2D2] dark:border-[#282534]">
               <div>
-                <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-white">
+                <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-white">
                   Recent Audit Activity
                 </h3>
-                <p className="text-3xs text-muted-dark dark:text-[#8A8594]">
+                <p className="text-[12.5px] text-muted-dark dark:text-[#8A8594]">
                   Immutable ledger of employee mutations and validation events
                 </p>
               </div>
               <button
                 onClick={() => navigate('/audit')}
-                className="text-2xs font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
+                className="text-[12.5px] font-mono font-bold text-[#24152F] dark:text-[#D7FF64] hover:underline"
               >
                 Audit Trail →
               </button>
@@ -1006,10 +1006,10 @@ export default function VeriqDashboard({
                   const isImport = log.action === 'IMPORT';
 
                   return (
-                    <div key={log.id || idx} className="flex items-start justify-between gap-2 text-2xs font-mono">
+                    <div key={log.id || idx} className="flex items-start justify-between gap-2 text-[13px] font-mono">
                       <div className="flex items-start gap-2 min-w-0">
                         <span
-                          className={`px-1.5 py-0.5 rounded text-4xs font-bold uppercase flex-shrink-0 mt-0.5 ${
+                          className={`px-1.5 py-0.5 rounded text-[11.5px] font-bold uppercase flex-shrink-0 mt-0.5 ${
                             isCreate
                               ? 'bg-[#E8FCE8] dark:bg-[#D7FF64]/20 text-[#2E7D32] dark:text-[#D7FF64]'
                               : isDelete
@@ -1029,27 +1029,27 @@ export default function VeriqDashboard({
                             {log.description}
                           </p>
                           {log.entity_id && (
-                            <span className="text-4xs text-muted-dark dark:text-[#6B6575]">
+                            <span className="text-[11.5px] text-muted-dark dark:text-[#6B6575]">
                               Ref: {log.entity_id}
                             </span>
                           )}
                         </div>
                       </div>
-                      <span className="text-3xs text-muted-dark dark:text-[#6B6575] flex-shrink-0">
+                      <span className="text-[12px] text-muted-dark dark:text-[#6B6575] flex-shrink-0">
                         {formatTimeAgo(log.timestamp)}
                       </span>
                     </div>
                   );
                 })
               ) : (
-                <div className="py-6 text-center text-xs font-mono text-muted-dark">
+                <div className="py-6 text-center text-[13px] font-mono text-muted-dark">
                   No audit events recorded yet.
                 </div>
               )}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-4xs font-mono text-muted-dark dark:text-[#6B6575]">
+          <div className="pt-3 border-t border-[#E8E2D2] dark:border-[#282534] mt-3 flex items-center justify-between text-[11.5px] font-mono text-muted-dark dark:text-[#6B6575]">
             <span>SQLite Audit Store</span>
             <span className="text-[#2E7D32] dark:text-[#D7FF64]">Zero-Defect Guaranteed</span>
           </div>

@@ -15,7 +15,7 @@ export default function FormField({
       {label && (
         <label
           htmlFor={id}
-          className="flex items-center justify-between text-xs font-semibold tracking-wide uppercase text-charcoal-700 dark:text-ivory-200"
+          className="flex items-center justify-between text-[13.5px] font-semibold tracking-wide text-charcoal-700 dark:text-ivory-200"
         >
           <span>
             {label}
@@ -27,12 +27,12 @@ export default function FormField({
       {children}
 
       {error ? (
-        <p className="text-xs font-medium text-coral flex items-center gap-1 animate-fade-in">
+        <p className="text-[12.5px] font-medium text-coral flex items-center gap-1 animate-fade-in">
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
           <span>{error}</span>
         </p>
       ) : helperText ? (
-        <p className="text-2xs text-muted">{helperText}</p>
+        <p className="text-[12.5px] text-muted dark:text-muted-light">{helperText}</p>
       ) : null}
     </div>
   );

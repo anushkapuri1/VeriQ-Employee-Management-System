@@ -73,12 +73,12 @@ export default function MetricCard({
       <div>
         {/* Top row: Title + Icon / Badge */}
         <div className="flex items-center justify-between gap-2 mb-2">
-          <span className={`text-2xs font-mono font-bold uppercase tracking-wider ${v.title}`}>
+          <span className={`text-[13px] sm:text-[14px] font-mono font-bold uppercase tracking-wider ${v.title}`}>
             {title}
           </span>
           <div className="flex items-center gap-1.5">
             {badge && (
-              <span className={`text-2xs font-mono font-bold px-2 py-0.5 rounded-full ${v.badge}`}>
+              <span className={`text-[11.5px] font-mono font-bold px-2 py-0.5 rounded-full ${v.badge}`}>
                 {badge}
               </span>
             )}
@@ -97,7 +97,7 @@ export default function MetricCard({
           </span>
           {trend && (
             <div
-              className={`flex items-center gap-0.5 text-2xs font-mono font-bold px-1.5 py-0.5 rounded-md ${
+              className={`flex items-center gap-0.5 text-[11.5px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
                 trend.positive
                   ? 'bg-teal/15 text-teal-dark dark:text-teal'
                   : 'bg-coral/15 text-coral-dark dark:text-coral'
@@ -115,7 +115,7 @@ export default function MetricCard({
 
         {/* Subtitle / Context description */}
         {subtitle && (
-          <p className="text-xs text-muted dark:text-muted-light mt-1 font-medium leading-relaxed">
+          <p className="text-[12.5px] text-muted dark:text-muted-light mt-1 font-medium leading-relaxed">
             {subtitle}
           </p>
         )}

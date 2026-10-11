@@ -79,12 +79,12 @@ export default function Topbar({ setMobileOpen }) {
         </button>
 
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-2xs font-mono uppercase tracking-wider text-muted">
+          <div className="flex items-center gap-1.5 text-[12px] font-mono uppercase tracking-wider text-muted">
             <span className="text-muted-dark dark:text-muted-light font-bold">VeriQ</span>
             <span>/</span>
             <span className="truncate">{pageInfo.breadcrumb}</span>
           </div>
-          <h1 className="font-display font-extrabold text-sm sm:text-base text-charcoal-900 dark:text-ivory tracking-tight truncate leading-tight">
+          <h1 className="font-display font-extrabold text-[15px] sm:text-[16.5px] text-charcoal-900 dark:text-ivory tracking-tight truncate leading-tight">
             {pageInfo.title}
           </h1>
         </div>
@@ -100,7 +100,7 @@ export default function Topbar({ setMobileOpen }) {
       {/* Right: Quick actions, notifications, theme switcher, profile dropdown */}
       <div className="flex items-center gap-2 sm:gap-2.5">
         {/* TQM Verification Status Pill */}
-        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal/10 border border-teal/30 text-teal-dark dark:text-teal text-2xs font-mono font-bold tracking-wide">
+        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal/10 border border-teal/30 text-teal-dark dark:text-teal text-[12px] font-mono font-bold tracking-wide">
           <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>TQM VERIFIED</span>
         </div>

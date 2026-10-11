@@ -14,7 +14,7 @@ export default function Pagination({
   const endItem = Math.min(currentPage * itemsPerPage, totalItems);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-4 px-2 text-xs text-muted">
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-4 px-2 text-[13px] text-muted dark:text-muted-light">
       <div>
         Showing <span className="font-semibold text-charcoal dark:text-ivory">{startItem}</span> to{' '}
         <span className="font-semibold text-charcoal dark:text-ivory">{endItem}</span> of{' '}

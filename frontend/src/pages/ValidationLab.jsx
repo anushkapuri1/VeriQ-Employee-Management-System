@@ -193,22 +193,22 @@ export default function ValidationLab() {
       {/* ── Page Header ──────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
             Interactive Validation Lab
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted mt-1">
             Real-time dry-run testing environment for data validation rules and anomaly prevention
           </p>
         </div>
 
         {/* Prevention Counter Banner */}
-        <div className="flex items-center gap-3 p-3 rounded-2xl bg-plum-900 text-ivory border border-plum-800">
+        <div className="flex items-center gap-3 p-3 px-4 rounded-2xl bg-plum-900 text-ivory border border-plum-800">
           <ShieldAlert className="w-6 h-6 text-coral" />
           <div className="leading-tight">
-            <span className="font-mono text-lg font-black text-lime">
+            <span className="font-mono text-[22px] font-black text-lime leading-tight">
               {stats?.errors_prevented || 0}
             </span>
-            <span className="text-2xs text-muted-light block font-mono">
+            <span className="text-[11.5px] text-muted-light block font-mono tracking-wider font-semibold">
               DEFECTS PREVENTED
             </span>
           </div>
@@ -219,7 +219,7 @@ export default function ValidationLab() {
       <div className="space-y-3">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-lime-dark" />
-          <h3 className="font-display font-bold text-sm text-charcoal-900 dark:text-ivory">
+          <h3 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-ivory">
             One-Click Test Scenarios
           </h3>
         </div>
@@ -238,10 +238,10 @@ export default function ValidationLab() {
                   </Badge>
                   <Play className="w-3.5 h-3.5 text-muted group-hover:text-plum-900 dark:group-hover:text-lime transition-transform group-hover:translate-x-0.5" />
                 </div>
-                <h4 className="font-display font-bold text-xs text-charcoal-900 dark:text-ivory">
+                <h4 className="font-display font-bold text-[13.5px] text-charcoal-900 dark:text-ivory">
                   {preset.title}
                 </h4>
-                <p className="text-2xs text-muted mt-1 leading-relaxed">
+                <p className="text-[12.5px] text-muted mt-1 leading-relaxed">
                   {preset.desc}
                 </p>
               </div>
@@ -259,7 +259,7 @@ export default function ValidationLab() {
         <div className="space-y-4 pt-1">
           {/* Validation Scope Selector */}
           <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-canvas-border dark:border-charcoal-700/60">
-            <span className="text-2xs font-mono font-bold text-muted uppercase tracking-wider mr-1">
+            <span className="text-[12px] font-mono font-bold text-muted uppercase tracking-wider mr-1">
               Target Scope:
             </span>
             {[
@@ -275,7 +275,7 @@ export default function ValidationLab() {
                 key={scope.id}
                 type="button"
                 onClick={() => setTestForm({ ...testForm, field: scope.id })}
-                className={`px-2.5 py-1 text-xs rounded-lg font-mono transition-all ${
+                className={`px-3 py-1.5 text-[13px] rounded-lg font-mono transition-all ${
                   testForm.field === scope.id
                     ? 'bg-plum-900 text-lime font-bold shadow-sm dark:bg-lime dark:text-plum-950'
                     : 'bg-ivory-200 dark:bg-charcoal-700 text-charcoal-700 dark:text-ivory-200 hover:bg-ivory-300 dark:hover:bg-charcoal-600'
@@ -357,15 +357,15 @@ export default function ValidationLab() {
           className="bg-white dark:bg-charcoal-800 overflow-hidden shadow-card"
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-left text-[13.5px] border-collapse">
               <thead>
-                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-2xs uppercase tracking-wider text-muted">
-                  <th className="py-3 px-4">Field</th>
-                  <th className="py-3 px-4">Submitted Value</th>
-                  <th className="py-3 px-4">Result</th>
-                  <th className="py-3 px-4">Rule Triggered</th>
-                  <th className="py-3 px-4">Diagnostic Reason</th>
-                  <th className="py-3 px-4">Suggested Correction</th>
+                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-[12.5px] uppercase tracking-wider text-muted font-bold">
+                  <th className="py-3.5 px-4 font-bold">Field</th>
+                  <th className="py-3.5 px-4 font-bold">Submitted Value</th>
+                  <th className="py-3.5 px-4 font-bold">Result</th>
+                  <th className="py-3.5 px-4 font-bold">Rule Triggered</th>
+                  <th className="py-3.5 px-4 font-bold">Diagnostic Reason</th>
+                  <th className="py-3.5 px-4 font-bold">Suggested Correction</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60 font-sans">
@@ -380,28 +380,28 @@ export default function ValidationLab() {
                           : 'bg-coral/5 dark:bg-coral/10'
                       }
                     >
-                      <td className="py-3 px-4 font-bold text-charcoal-900 dark:text-ivory">
+                      <td className="py-3.5 px-4 font-bold text-[13.5px] text-charcoal-900 dark:text-ivory">
                         {res.field}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs max-w-xs truncate">
+                      <td className="py-3.5 px-4 font-mono text-[13px] max-w-xs truncate">
                         {res.submitted_value || '<empty>'}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <Badge variant={isPass ? 'teal' : 'coral'}>
                           {isPass ? 'PASS' : 'FAIL'}
                         </Badge>
                       </td>
-                      <td className="py-3 px-4 font-mono text-2xs text-muted">
+                      <td className="py-3.5 px-4 font-mono text-[12.5px] text-muted font-medium">
                         {res.rule_triggered}
                       </td>
                       <td
-                        className={`py-3 px-4 font-medium leading-relaxed ${
+                        className={`py-3.5 px-4 font-medium leading-relaxed text-[13px] ${
                           isPass ? 'text-teal' : 'text-coral'
                         }`}
                       >
                         {res.reason}
                       </td>
-                      <td className="py-3 px-4 text-2xs text-charcoal-700 dark:text-ivory-200">
+                      <td className="py-3.5 px-4 text-[13px] text-charcoal-700 dark:text-ivory-200">
                         {res.suggestion || 'Adheres to schema guidelines'}
                       </td>
                     </tr>
@@ -417,10 +417,10 @@ export default function ValidationLab() {
             <div className="w-12 h-12 rounded-2xl bg-plum-900/10 dark:bg-plum-900/40 text-plum-900 dark:text-lime flex items-center justify-center mx-auto">
               <FlaskConical className="w-6 h-6" />
             </div>
-            <h4 className="font-display font-bold text-sm text-charcoal-900 dark:text-ivory">
+            <h4 className="font-display font-bold text-[16px] text-charcoal-900 dark:text-ivory">
               No Diagnostics Run Yet
             </h4>
-            <p className="text-xs text-muted leading-relaxed">
+            <p className="text-[13.5px] text-muted leading-relaxed">
               Select one of the 7 one-click scenario presets above or enter custom specimen values in the workbench to execute server-side validation rules.
             </p>
           </div>

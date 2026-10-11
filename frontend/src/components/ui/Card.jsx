@@ -27,7 +27,7 @@ export default function Card({
           <div>
             {title && (
               <h3
-                className={`font-display text-base font-bold tracking-tight ${
+                className={`font-display text-[17px] font-bold tracking-tight ${
                   dark ? 'text-ivory' : 'text-charcoal-900 dark:text-ivory'
                 }`}
               >
@@ -35,7 +35,7 @@ export default function Card({
               </h3>
             )}
             {subtitle && (
-              <p className={`text-xs mt-0.5 ${dark ? 'text-muted-light' : 'text-muted'}`}>
+              <p className={`text-[13px] mt-0.5 leading-relaxed ${dark ? 'text-muted-light' : 'text-muted dark:text-muted-light'}`}>
                 {subtitle}
               </p>
             )}

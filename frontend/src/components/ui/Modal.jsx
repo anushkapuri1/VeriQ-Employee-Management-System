@@ -50,11 +50,11 @@ export default function Modal({
             <div className="flex items-start justify-between pb-4 mb-4 border-b border-canvas-border dark:border-charcoal-700">
               <div>
                 {title && (
-                  <h3 className="font-display text-lg font-bold text-charcoal-900 dark:text-ivory">
+                  <h3 className="font-display text-[20px] font-bold text-charcoal-900 dark:text-ivory">
                     {title}
                   </h3>
                 )}
-                {subtitle && <p className="text-xs text-muted mt-0.5">{subtitle}</p>}
+                {subtitle && <p className="text-[13.5px] text-muted mt-1">{subtitle}</p>}
               </div>
               {showClose && (
                 <button

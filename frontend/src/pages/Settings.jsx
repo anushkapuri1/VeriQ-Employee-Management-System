@@ -138,10 +138,10 @@ export default function Settings() {
       {/* ── Page Header ──────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
             System &amp; Quality Settings
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted mt-1">
             Configure validation thresholds, TQM benchmarks, departments, and operator security
           </p>
         </div>
@@ -186,10 +186,10 @@ export default function Settings() {
                 className="flex items-center justify-between p-3.5 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600"
               >
                 <div>
-                  <p className="font-bold text-xs text-charcoal-900 dark:text-ivory">
+                  <p className="font-bold text-[14px] text-charcoal-900 dark:text-ivory">
                     {rule.label}
                   </p>
-                  <p className="text-2xs text-muted mt-0.5">{rule.desc}</p>
+                  <p className="text-[13px] text-muted mt-0.5">{rule.desc}</p>
                 </div>
                 <input
                   type="checkbox"
@@ -203,7 +203,7 @@ export default function Settings() {
                       },
                     })
                   }
-                  className="w-4 h-4 rounded text-lime focus:ring-lime cursor-pointer"
+                  className="w-4.5 h-4.5 rounded text-lime focus:ring-lime cursor-pointer"
                 />
               </div>
             ))}
@@ -226,9 +226,9 @@ export default function Settings() {
             ].map((metric) => (
               <div
                 key={metric}
-                className="flex items-center justify-between p-3 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600"
+                className="flex items-center justify-between p-3.5 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600"
               >
-                <span className="text-xs font-semibold text-charcoal-800 dark:text-ivory-100">
+                <span className="text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-100">
                   {metric} Target (%)
                 </span>
                 <input
@@ -243,7 +243,7 @@ export default function Settings() {
                       [metric]: parseFloat(e.target.value) || 0,
                     })
                   }
-                  className="w-20 form-input text-xs text-center font-bold py-1 text-teal"
+                  className="w-24 form-input text-[14px] text-center font-bold py-1.5 text-teal"
                 />
               </div>
             ))}
@@ -270,16 +270,16 @@ export default function Settings() {
             {departments.map((dept) => (
               <div
                 key={dept.id}
-                className="flex items-center justify-between p-3 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600 text-xs"
+                className="flex items-center justify-between p-3.5 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600 text-[13.5px]"
               >
                 <div>
-                  <span className="font-bold text-charcoal-900 dark:text-ivory">
+                  <span className="font-bold text-charcoal-900 dark:text-ivory text-[13.5px]">
                     {dept.name}
                   </span>
-                  <span className="text-2xs font-mono text-muted ml-2">
+                  <span className="text-[12.5px] font-mono text-muted ml-2">
                     [{dept.code || 'NO-CODE'}]
                   </span>
-                  <span className="text-2xs font-mono text-muted ml-2">
+                  <span className="text-[12.5px] font-mono text-muted ml-2">
                     ({dept.employee_count} staff)
                   </span>
                 </div>
@@ -288,7 +288,7 @@ export default function Settings() {
                   className="p-1.5 text-muted hover:text-coral transition-colors"
                   title="Deactivate department"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             ))}
@@ -320,10 +320,10 @@ export default function Settings() {
 
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-ivory-50 dark:bg-charcoal-700/40 border border-canvas-border dark:border-charcoal-600">
               <div>
-                <p className="font-bold text-xs text-charcoal-900 dark:text-ivory">
+                <p className="font-bold text-[14px] text-charcoal-900 dark:text-ivory">
                   Color Theme Palette
                 </p>
-                <p className="text-2xs text-muted mt-0.5">
+                <p className="text-[13px] text-muted mt-0.5">
                   Currently active: {isDark ? 'Deep Charcoal' : 'Warm Ivory Canvas'}
                 </p>
               </div>

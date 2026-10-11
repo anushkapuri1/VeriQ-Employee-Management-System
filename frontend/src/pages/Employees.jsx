@@ -152,10 +152,10 @@ export default function Employees() {
       {/* ── Page Header ──────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold text-2xl text-charcoal-900 dark:text-ivory">
+          <h2 className="font-display font-extrabold text-2xl sm:text-3xl lg:text-[30px] text-charcoal-900 dark:text-ivory tracking-tight leading-tight">
             Employee Directory
           </h2>
-          <p className="text-xs text-muted mt-0.5">
+          <p className="text-[13.5px] text-muted dark:text-muted-light mt-1 leading-relaxed">
             Total Quality Management compliant staff database ({total} registered records)
           </p>
         </div>
@@ -182,11 +182,11 @@ export default function Employees() {
       </div>
 
       {/* ── Filters & Search Bar ──────────────────────────────── */}
-      <Card className="bg-white dark:bg-charcoal-800 p-4">
+      <Card className="bg-white dark:bg-charcoal-800 p-4 shadow-card">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {/* Search Input */}
           <div className="lg:col-span-2 relative">
-            <Search className="absolute left-3.5 top-3 w-4 h-4 text-muted pointer-events-none" />
+            <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-muted pointer-events-none" />
             <input
               type="text"
               value={search}
@@ -195,7 +195,7 @@ export default function Employees() {
                 setPage(1);
               }}
               placeholder="Search by ID, name, email, or role..."
-              className="form-input pl-10 text-xs"
+              className="form-input pl-10 text-[14px]"
             />
           </div>
 
@@ -207,7 +207,7 @@ export default function Employees() {
                 setSelectedDept(e.target.value);
                 setPage(1);
               }}
-              className="form-input text-xs"
+              className="form-input text-[14px]"
             >
               <option value="">All Departments</option>
               {departments.map((dept) => (
@@ -226,7 +226,7 @@ export default function Employees() {
                 setSelectedStatus(e.target.value);
                 setPage(1);
               }}
-              className="form-input text-xs"
+              className="form-input text-[14px]"
             >
               <option value="">All Statuses</option>
               <option value="Active">Active</option>
@@ -245,7 +245,7 @@ export default function Employees() {
                 setSortBy(sb);
                 setSortDir(sd);
               }}
-              className="form-input text-xs"
+              className="form-input text-[14px]"
             >
               <option value="created_at:desc">Newest First</option>
               <option value="created_at:asc">Oldest First</option>
@@ -280,17 +280,17 @@ export default function Employees() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full text-left text-[13.5px] border-collapse">
               <thead>
-                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-2xs uppercase tracking-wider text-muted">
-                  <th className="py-3 px-4">Employee</th>
-                  <th className="py-3 px-4">ID</th>
-                  <th className="py-3 px-4">Department &amp; Role</th>
-                  <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Joining Date</th>
-                  <th className="py-3 px-4 text-right">Compensation</th>
-                  <th className="py-3 px-4 text-center">Actions</th>
+                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-[12.5px] font-bold uppercase tracking-wider text-muted dark:text-muted-light select-none">
+                  <th className="py-3.5 px-4">Employee</th>
+                  <th className="py-3.5 px-4">ID</th>
+                  <th className="py-3.5 px-4">Department &amp; Role</th>
+                  <th className="py-3.5 px-4">Contact</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4">Joining Date</th>
+                  <th className="py-3.5 px-4 text-right">Compensation</th>
+                  <th className="py-3.5 px-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60 font-sans">
@@ -300,50 +300,50 @@ export default function Employees() {
                     className="hover:bg-ivory-50 dark:hover:bg-charcoal-700/30 transition-colors"
                   >
                     {/* Name + Initials Avatar */}
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-xl bg-plum-800 text-lime font-mono text-xs font-bold flex items-center justify-center flex-shrink-0 border border-lime/30">
                           {getInitials(emp.full_name)}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-display font-bold text-sm text-charcoal-900 dark:text-ivory truncate">
+                          <p className="font-display font-bold text-[14px] text-charcoal-900 dark:text-ivory truncate">
                             {emp.full_name}
                           </p>
-                          <p className="text-2xs text-muted truncate">{emp.email}</p>
+                          <p className="text-[12.5px] text-muted dark:text-muted-light truncate">{emp.email}</p>
                         </div>
                       </div>
                     </td>
 
                     {/* Employee ID */}
-                    <td className="py-3 px-4 font-mono font-bold text-xs text-plum-900 dark:text-lime">
+                    <td className="py-3.5 px-4 font-mono font-bold text-[13px] text-plum-900 dark:text-lime">
                       {emp.employee_id}
                     </td>
 
                     {/* Department & Designation */}
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-charcoal-800 dark:text-ivory-100">
+                    <td className="py-3.5 px-4">
+                      <p className="font-semibold text-[13.5px] text-charcoal-800 dark:text-ivory-100">
                         {emp.department_name || 'Engineering'}
                       </p>
-                      <p className="text-2xs text-muted truncate">{emp.designation}</p>
+                      <p className="text-[12.5px] text-muted dark:text-muted-light truncate">{emp.designation}</p>
                     </td>
 
                     {/* Contact */}
-                    <td className="py-3 px-4 font-mono text-2xs text-muted">
+                    <td className="py-3.5 px-4 font-mono text-[12.5px] text-muted dark:text-muted-light">
                       {emp.phone}
                     </td>
 
                     {/* Status Badge */}
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-4">
                       <Badge variant={emp.status}>{emp.status}</Badge>
                     </td>
 
                     {/* Joining Date */}
-                    <td className="py-3 px-4 font-mono text-2xs text-muted">
+                    <td className="py-3.5 px-4 font-mono text-[12.5px] text-muted dark:text-muted-light">
                       {emp.joining_date}
                     </td>
 
                     {/* Salary */}
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-xs text-charcoal-900 dark:text-ivory">
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-[13px] text-charcoal-900 dark:text-ivory">
                       ${Number(emp.salary || 0).toLocaleString()}
                     </td>
 
@@ -412,16 +412,16 @@ export default function Employees() {
         maxWidth="max-w-xl"
       >
         {detailEmployee && (
-          <div className="space-y-4 text-xs font-sans">
+          <div className="space-y-4 text-[13.5px] font-sans">
             <div className="flex items-center gap-4 p-4 rounded-2xl bg-ivory-100 dark:bg-charcoal-700 border border-canvas-border dark:border-charcoal-600">
               <div className="w-12 h-12 rounded-2xl bg-plum-800 text-lime font-mono text-base font-bold flex items-center justify-center border border-lime/40">
                 {getInitials(detailEmployee.full_name)}
               </div>
               <div>
-                <h4 className="font-display font-extrabold text-base text-charcoal-900 dark:text-ivory">
+                <h4 className="font-display font-extrabold text-[17px] text-charcoal-900 dark:text-ivory">
                   {detailEmployee.full_name}
                 </h4>
-                <p className="text-muted">{detailEmployee.email}</p>
+                <p className="text-muted text-[13px]">{detailEmployee.email}</p>
               </div>
               <div className="ml-auto">
                 <Badge variant={detailEmployee.status}>{detailEmployee.status}</Badge>
@@ -429,35 +429,35 @@ export default function Employees() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 font-mono">
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Department</span>
-                <span className="font-bold text-charcoal dark:text-ivory">
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Department</span>
+                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">
                   {detailEmployee.department_name || 'Engineering'}
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Designation</span>
-                <span className="font-bold text-charcoal dark:text-ivory">
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Designation</span>
+                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">
                   {detailEmployee.designation}
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Contact Phone</span>
-                <span className="font-bold text-charcoal dark:text-ivory">{detailEmployee.phone}</span>
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Contact Phone</span>
+                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">{detailEmployee.phone}</span>
               </div>
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Annual Remuneration</span>
-                <span className="font-bold text-teal">
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Annual Remuneration</span>
+                <span className="text-[13.5px] font-bold text-teal">
                   ${Number(detailEmployee.salary || 0).toLocaleString()}
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Joining Date</span>
-                <span className="font-bold text-charcoal dark:text-ivory">{detailEmployee.joining_date}</span>
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Joining Date</span>
+                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">{detailEmployee.joining_date}</span>
               </div>
-              <div className="p-3 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-2xs text-muted block uppercase">Record Created</span>
-                <span className="text-muted">
+              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
+                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Record Created</span>
+                <span className="text-[13px] text-muted font-medium">
                   {detailEmployee.created_at ? new Date(detailEmployee.created_at).toLocaleDateString() : 'Initial'}
                 </span>
               </div>
@@ -499,22 +499,22 @@ export default function Employees() {
         <form onSubmit={handleImportSubmit} className="space-y-4">
           <div className="p-6 rounded-2xl border-2 border-dashed border-canvas-border dark:border-charcoal-700 text-center bg-ivory-50 dark:bg-charcoal-900/40">
             <FileSpreadsheet className="w-10 h-10 text-muted mx-auto mb-2" />
-            <p className="text-xs font-semibold text-charcoal dark:text-ivory mb-1">
+            <p className="text-sm font-semibold text-charcoal dark:text-ivory mb-1">
               Select CSV File to Import
             </p>
-            <p className="text-2xs text-muted mb-4">
+            <p className="text-xs text-muted mb-4">
               Columns: Full Name, Email, Phone, Department, Designation, Joining Date, Salary, Status
             </p>
             <input
               type="file"
               accept=".csv"
               onChange={(e) => setImportFile(e.target.files[0])}
-              className="text-xs text-muted file:mr-4 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-plum-900 file:text-ivory hover:file:bg-plum-800"
+              className="text-sm text-muted file:mr-4 file:py-1.5 file:px-4 file:rounded-xl file:border-0 file:text-[13px] file:font-semibold file:bg-plum-900 file:text-ivory hover:file:bg-plum-800"
             />
           </div>
 
           {importResult && (
-            <div className="space-y-2 p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 text-xs">
+            <div className="space-y-2 p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 text-sm">
               <div className="flex items-center justify-between font-bold">
                 <span className="text-teal flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
@@ -527,7 +527,7 @@ export default function Employees() {
               </div>
 
               {importResult.errors && importResult.errors.length > 0 && (
-                <div className="mt-2 max-h-36 overflow-y-auto space-y-1 text-2xs font-mono">
+                <div className="mt-2 max-h-36 overflow-y-auto space-y-1 text-xs font-mono">
                   {importResult.errors.map((err, i) => (
                     <div key={i} className="p-1.5 rounded bg-coral/10 text-coral">
                       Row {err.row}: {Array.isArray(err.errors) ? err.errors.join('; ') : err.errors}

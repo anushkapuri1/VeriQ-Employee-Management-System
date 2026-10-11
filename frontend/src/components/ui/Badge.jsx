@@ -2,8 +2,8 @@ import React from 'react';
 
 export default function Badge({ children, variant = 'neutral', size = 'sm', className = '' }) {
   const sizeStyles = {
-    sm: 'text-2xs px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider',
-    md: 'text-xs px-2.5 py-1 rounded-full font-semibold tracking-wide',
+    sm: 'text-[11.5px] px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider',
+    md: 'text-[12.5px] px-3 py-1 rounded-full font-semibold tracking-wide',
   };
 
   const variantStyles = {
