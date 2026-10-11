@@ -23,7 +23,10 @@ import {
 } from 'recharts';
 import { tqmAPI } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useTheme } from '../context/ThemeContext';
 import Card from '../components/ui/Card';
+import MetricCard from '../components/ui/MetricCard';
+import ChartCard from '../components/ui/ChartCard';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Skeleton from '../components/ui/Skeleton';
@@ -36,7 +39,13 @@ export default function TqmStudio() {
   const [selectedStage, setSelectedStage] = useState(0);
   const [loading, setLoading] = useState(true);
 
+  const { isDark } = useTheme();
   const toast = useToast();
+
+  const chartGridColor = isDark ? '#2E2A3D' : '#E8E2D2';
+  const chartTickColor = isDark ? '#A19BAA' : '#736E7A';
+  const tooltipBg = isDark ? '#181622' : '#24152F';
+  const tooltipBorder = isDark ? '#2E2A3D' : '#321D42';
 
   useEffect(() => {
     const loadTqm = async () => {
@@ -284,18 +293,19 @@ export default function TqmStudio() {
 
       {/* ── MODULE C: Pareto Analysis ────────────────────────── */}
       {activeTab === 'pareto' && (
-        <Card
+        <ChartCard
           title="Pareto 80/20 Defect Analysis"
           subtitle="Distinguishing the 'Vital Few' quality issues from the 'Trivial Many'"
           className="bg-white dark:bg-charcoal-800"
+          headerExtra={<Badge variant="lime">TQM 80/20 Rule</Badge>}
         >
-          <div className="h-80 w-full pt-4">
+          <div className="h-80 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={paretoData} margin={{ top: 20, right: 30, left: -10, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#817C8520" />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
                 <XAxis
                   dataKey="category"
-                  tick={{ fill: '#817C85', fontSize: 11 }}
+                  tick={{ fill: chartTickColor, fontSize: 11 }}
                   interval={0}
                   angle={-10}
                   textAnchor="end"
@@ -305,8 +315,8 @@ export default function TqmStudio() {
                 <YAxis
                   yAxisId="left"
                   orientation="left"
-                  stroke="#817C85"
-                  tick={{ fontSize: 11 }}
+                  stroke={chartTickColor}
+                  tick={{ fill: chartTickColor, fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -315,19 +325,22 @@ export default function TqmStudio() {
                   orientation="right"
                   domain={[0, 100]}
                   stroke="#FF735C"
-                  tick={{ fontSize: 11 }}
+                  tick={{ fill: chartTickColor, fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#24152F',
-                    borderColor: '#321D42',
+                    backgroundColor: tooltipBg,
+                    borderColor: tooltipBorder,
                     borderRadius: '0.75rem',
                     color: '#F8F5ED',
                     fontSize: '12px',
                     fontFamily: 'JetBrains Mono',
+                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3)',
                   }}
+                  itemStyle={{ color: '#F8F5ED' }}
+                  labelStyle={{ color: '#D7FF64', fontWeight: 'bold' }}
                 />
                 <Bar
                   yAxisId="left"
@@ -358,7 +371,7 @@ export default function TqmStudio() {
             </div>
             <Badge variant="lime">Vital Few Priority</Badge>
           </div>
-        </Card>
+        </ChartCard>
       )}
 
       {/* ── MODULE D: Continuous Improvement Roadmap ─────────── */}
@@ -366,17 +379,26 @@ export default function TqmStudio() {
         <div className="space-y-6">
           {/* Target vs Actual Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {Object.entries(improvementData.targets || {}).map(([metric, targetVal]) => (
-              <Card key={metric} className="bg-white dark:bg-charcoal-800">
-                <span className="text-2xs font-mono text-muted uppercase block">{metric}</span>
-                <div className="flex items-baseline justify-between mt-2">
-                  <span className="font-mono text-2xl font-black text-plum-900 dark:text-lime">
-                    {targetVal}%
-                  </span>
-                  <Badge variant="teal">Target Standard</Badge>
-                </div>
-              </Card>
-            ))}
+            {Object.entries(improvementData.targets || {}).map(([metric, targetVal]) => {
+              const lower = metric.toLowerCase();
+              let variant = 'default';
+              if (lower.includes('completeness')) variant = 'lavender';
+              else if (lower.includes('validity')) variant = 'mint';
+              else if (lower.includes('uniqueness')) variant = 'yellow';
+              else if (lower.includes('consistency')) variant = 'coral';
+
+              return (
+                <MetricCard
+                  key={metric}
+                  title={metric}
+                  value={`${targetVal}%`}
+                  subtitle="TQM Baseline Target"
+                  variant={variant}
+                  icon={Target}
+                  badge={{ label: 'Standard', variant: 'teal' }}
+                />
+              );
+            })}
           </div>
 
           {/* Improvement Initiatives Table */}

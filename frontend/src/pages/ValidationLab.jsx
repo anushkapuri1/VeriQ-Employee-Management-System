@@ -20,6 +20,7 @@ import Input from '../components/ui/Input';
 export default function ValidationLab() {
   const [testForm, setTestForm] = useState({
     field: 'all',
+    employee_id: '',
     email: '',
     phone: '',
     salary: '',
@@ -43,12 +44,23 @@ export default function ValidationLab() {
 
   useEffect(() => {
     loadStats();
+    // Execute default baseline test on initial page visit so user sees live diagnostics immediately
+    runTest({
+      field: 'all',
+      employee_id: 'VRQ-09999',
+      full_name: 'Dr. Jane Goodall',
+      email: 'jane.goodall@veriq.demo',
+      phone: '+1 (555) 432-8765',
+      salary: '135000',
+      joining_date: '2023-01-15',
+    });
   }, []);
 
   const runTest = async (payload) => {
     try {
       setRunning(true);
-      const res = await validationAPI.test(payload || testForm);
+      const reqData = payload || testForm;
+      const res = await validationAPI.test(reqData);
       setResults(res.data.results || []);
       toast.success(
         `Tested ${res.data.summary.total_tested} checks: ${res.data.summary.passed} Passed, ${res.data.summary.failed} Blocked`
@@ -64,6 +76,16 @@ export default function ValidationLab() {
   // Test Presets
   const presets = [
     {
+      title: 'Duplicate Employee ID Collision',
+      desc: 'Attempting to register existing ID VRQ-00001 (Arjun Sharma)',
+      data: {
+        field: 'employee_id',
+        employee_id: 'VRQ-00001',
+        value: 'VRQ-00001',
+      },
+      tag: 'Primary Key Collision',
+    },
+    {
       title: 'Invalid Email Syntax',
       desc: 'RFC-5322 violation without domain or @ symbol',
       data: {
@@ -78,8 +100,8 @@ export default function ValidationLab() {
       desc: 'Attempting to re-register an existing employee email',
       data: {
         field: 'email',
-        email: 'admin@veriq.demo',
-        value: 'admin@veriq.demo',
+        email: 'arjun.sharma@veriq.demo',
+        value: 'arjun.sharma@veriq.demo',
       },
       tag: 'Uniqueness Violation',
     },
@@ -128,6 +150,7 @@ export default function ValidationLab() {
       desc: 'Fully compliant specimen adhering to all schema constraints',
       data: {
         field: 'all',
+        employee_id: 'VRQ-09999',
         full_name: 'Dr. Jane Goodall',
         email: 'jane.goodall@veriq.demo',
         phone: '+1 (555) 432-8765',
@@ -139,11 +162,30 @@ export default function ValidationLab() {
   ];
 
   const handleApplyPreset = (preset) => {
-    setTestForm((prev) => ({
-      ...prev,
-      ...preset.data,
-    }));
+    const updated = {
+      field: preset.data.field || 'all',
+      employee_id: preset.data.employee_id || '',
+      full_name: preset.data.full_name || '',
+      email: preset.data.email || '',
+      phone: preset.data.phone || '',
+      salary: preset.data.salary || '',
+      joining_date: preset.data.joining_date || '',
+    };
+    setTestForm(updated);
     runTest(preset.data);
+  };
+
+  const handleReset = () => {
+    setTestForm({
+      field: 'all',
+      employee_id: '',
+      full_name: '',
+      email: '',
+      phone: '',
+      salary: '',
+      joining_date: '',
+    });
+    setResults([]);
   };
 
   return (
@@ -214,8 +256,44 @@ export default function ValidationLab() {
         subtitle="Simulate incoming employee payload against server-side validation models without altering persistent records"
         className="bg-white dark:bg-charcoal-800"
       >
-        <div className="space-y-4 pt-2">
+        <div className="space-y-4 pt-1">
+          {/* Validation Scope Selector */}
+          <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-canvas-border dark:border-charcoal-700/60">
+            <span className="text-2xs font-mono font-bold text-muted uppercase tracking-wider mr-1">
+              Target Scope:
+            </span>
+            {[
+              { id: 'all', label: 'All Attributes' },
+              { id: 'employee_id', label: 'Employee ID' },
+              { id: 'full_name', label: 'Full Name' },
+              { id: 'email', label: 'Email' },
+              { id: 'phone', label: 'Phone' },
+              { id: 'salary', label: 'Salary' },
+              { id: 'date', label: 'Joining Date' },
+            ].map((scope) => (
+              <button
+                key={scope.id}
+                type="button"
+                onClick={() => setTestForm({ ...testForm, field: scope.id })}
+                className={`px-2.5 py-1 text-xs rounded-lg font-mono transition-all ${
+                  testForm.field === scope.id
+                    ? 'bg-plum-900 text-lime font-bold shadow-sm dark:bg-lime dark:text-plum-950'
+                    : 'bg-ivory-200 dark:bg-charcoal-700 text-charcoal-700 dark:text-ivory-200 hover:bg-ivory-300 dark:hover:bg-charcoal-600'
+                }`}
+              >
+                {scope.label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Input
+              label="Employee ID Specimen"
+              value={testForm.employee_id}
+              onChange={(e) => setTestForm({ ...testForm, employee_id: e.target.value })}
+              placeholder="e.g. VRQ-00001"
+              mono
+            />
             <Input
               label="Full Name Specimen"
               value={testForm.full_name}
@@ -247,23 +325,31 @@ export default function ValidationLab() {
               value={testForm.joining_date}
               onChange={(e) => setTestForm({ ...testForm, joining_date: e.target.value })}
             />
-            <div className="flex items-end">
-              <Button
-                variant="primary"
-                onClick={() => runTest()}
-                loading={running}
-                className="w-full"
-                icon={Play}
-              >
-                Execute Validation Check
-              </Button>
-            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-canvas-border dark:border-charcoal-700/60">
+            <Button
+              variant="outline"
+              onClick={handleReset}
+              icon={RotateCcw}
+              title="Reset Form and Clear Diagnostics"
+            >
+              Reset Specimen
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => runTest()}
+              loading={running}
+              icon={Play}
+            >
+              Execute Diagnostic Check
+            </Button>
           </div>
         </div>
       </Card>
 
-      {/* ── Test Diagnostics Output Table ────────────────────── */}
-      {results.length > 0 && (
+      {/* ── Test Diagnostics Output Table or Empty State ────── */}
+      {results.length > 0 ? (
         <Card
           title="Diagnostic Validation Report"
           subtitle="Real-time evaluation response with failure diagnosis and recommended corrective actions"
@@ -323,6 +409,20 @@ export default function ValidationLab() {
                 })}
               </tbody>
             </table>
+          </div>
+        </Card>
+      ) : (
+        <Card className="bg-white dark:bg-charcoal-800 text-center py-10 shadow-card">
+          <div className="max-w-md mx-auto space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-plum-900/10 dark:bg-plum-900/40 text-plum-900 dark:text-lime flex items-center justify-center mx-auto">
+              <FlaskConical className="w-6 h-6" />
+            </div>
+            <h4 className="font-display font-bold text-sm text-charcoal-900 dark:text-ivory">
+              No Diagnostics Run Yet
+            </h4>
+            <p className="text-xs text-muted leading-relaxed">
+              Select one of the 7 one-click scenario presets above or enter custom specimen values in the workbench to execute server-side validation rules.
+            </p>
           </div>
         </Card>
       )}

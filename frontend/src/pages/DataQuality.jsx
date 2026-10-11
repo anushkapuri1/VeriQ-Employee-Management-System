@@ -14,6 +14,7 @@ import {
 import { qualityAPI } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import Card from '../components/ui/Card';
+import MetricCard from '../components/ui/MetricCard';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Skeleton from '../components/ui/Skeleton';
@@ -109,85 +110,61 @@ export default function DataQuality() {
 
       {/* ── 4 Pillar Dimensions Grid ──────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Pillar 1: Completeness */}
-        <Card className="bg-white dark:bg-charcoal-800 border-l-4 border-l-lavender">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-muted">
-              1. Completeness
-            </span>
-            <Layers className="w-4 h-4 text-lavender" />
-          </div>
-          <div className="font-mono text-4xl font-black text-lavender-dark dark:text-lavender">
-            {scores?.completeness || 0}%
-          </div>
-          <p className="text-2xs text-muted mt-2">
-            Populated required attributes across all 8 mandatory fields
-          </p>
-          <div className="mt-3 pt-3 border-t border-canvas-border dark:border-charcoal-700 flex justify-between text-2xs font-mono">
-            <span className="text-muted">Weight:</span>
-            <span className="font-bold text-charcoal dark:text-ivory">35%</span>
-          </div>
-        </Card>
+        <MetricCard
+          title="1. Completeness"
+          value={`${scores?.completeness || 0}%`}
+          subtitle="Populated required attributes across all 8 mandatory fields"
+          icon={Layers}
+          variant="lavender"
+          badge="Weight: 35%"
+          trend={{ value: '35% Impact', positive: true }}
+          progress={{
+            value: scores?.completeness || 0,
+            color: 'bg-lavender',
+          }}
+        />
 
-        {/* Pillar 2: Validity */}
-        <Card className="bg-white dark:bg-charcoal-800 border-l-4 border-l-teal">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-muted">
-              2. Validity
-            </span>
-            <CheckCircle2 className="w-4 h-4 text-teal" />
-          </div>
-          <div className="font-mono text-4xl font-black text-teal">
-            {scores?.validity || 0}%
-          </div>
-          <p className="text-2xs text-muted mt-2">
-            Records adhering to email RFC, phone bounds, salary &gt; 0, past dates
-          </p>
-          <div className="mt-3 pt-3 border-t border-canvas-border dark:border-charcoal-700 flex justify-between text-2xs font-mono">
-            <span className="text-muted">Weight:</span>
-            <span className="font-bold text-charcoal dark:text-ivory">30%</span>
-          </div>
-        </Card>
+        <MetricCard
+          title="2. Validity"
+          value={`${scores?.validity || 0}%`}
+          subtitle="Records adhering to email RFC, phone bounds, salary > 0, past dates"
+          icon={CheckCircle2}
+          variant="mint"
+          badge="Weight: 30%"
+          trend={{ value: '30% Impact', positive: true }}
+          progress={{
+            value: scores?.validity || 0,
+            color: 'bg-teal',
+          }}
+        />
 
-        {/* Pillar 3: Uniqueness */}
-        <Card className="bg-white dark:bg-charcoal-800 border-l-4 border-l-lime">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-muted">
-              3. Uniqueness
-            </span>
-            <Fingerprint className="w-4 h-4 text-lime-dark" />
-          </div>
-          <div className="font-mono text-4xl font-black text-plum-900 dark:text-lime">
-            {scores?.uniqueness || 100}%
-          </div>
-          <p className="text-2xs text-muted mt-2">
-            Ratio of distinct email addresses and employee identifiers
-          </p>
-          <div className="mt-3 pt-3 border-t border-canvas-border dark:border-charcoal-700 flex justify-between text-2xs font-mono">
-            <span className="text-muted">Weight:</span>
-            <span className="font-bold text-charcoal dark:text-ivory">20%</span>
-          </div>
-        </Card>
+        <MetricCard
+          title="3. Uniqueness"
+          value={`${scores?.uniqueness || 100}%`}
+          subtitle="Ratio of distinct email addresses and employee identifiers"
+          icon={Fingerprint}
+          variant="yellow"
+          badge="Weight: 20%"
+          trend={{ value: '20% Impact', positive: true }}
+          progress={{
+            value: scores?.uniqueness || 100,
+            color: 'bg-lime',
+          }}
+        />
 
-        {/* Pillar 4: Consistency */}
-        <Card className="bg-white dark:bg-charcoal-800 border-l-4 border-l-coral">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-muted">
-              4. Consistency
-            </span>
-            <GitCommit className="w-4 h-4 text-coral" />
-          </div>
-          <div className="font-mono text-4xl font-black text-coral">
-            {scores?.consistency || 0}%
-          </div>
-          <p className="text-2xs text-muted mt-2">
-            Valid foreign key department and designation associations
-          </p>
-          <div className="mt-3 pt-3 border-t border-canvas-border dark:border-charcoal-700 flex justify-between text-2xs font-mono">
-            <span className="text-muted">Weight:</span>
-            <span className="font-bold text-charcoal dark:text-ivory">15%</span>
-          </div>
-        </Card>
+        <MetricCard
+          title="4. Consistency"
+          value={`${scores?.consistency || 0}%`}
+          subtitle="Valid foreign key department and designation associations"
+          icon={GitCommit}
+          variant="coral"
+          badge="Weight: 15%"
+          trend={{ value: '15% Impact', positive: true }}
+          progress={{
+            value: scores?.consistency || 0,
+            color: 'bg-coral',
+          }}
+        />
       </div>
 
       {/* ── Composite Overall Score Card ─────────────────────── */}

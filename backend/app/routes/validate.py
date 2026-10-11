@@ -19,21 +19,63 @@ def test_validation():
     field = data.get('field', 'all')
     results = []
 
+    # 0. Employee ID Test
+    if field in ('employee_id', 'id', 'all'):
+        raw_val = data.get('employee_id') if (data.get('employee_id') is not None and data.get('employee_id') != '') else (data.get('value', '') if field in ('employee_id', 'id') else '')
+        if field in ('employee_id', 'id') or raw_val:
+            raw_str = str(raw_val or '').strip().upper()
+            rule = 'Employee Identifier Uniqueness & Pattern (VRQ-XXXXX)'
+            suggestion = 'Use format VRQ-XXXXX with a unique sequence number'
+            if not raw_str:
+                ok = False
+                msg = 'Employee ID is required and cannot be blank'
+            else:
+                existing_emp = Employee.query.filter_by(employee_id=raw_str).first()
+                if existing_emp:
+                    ok = False
+                    rule = 'Unique Primary Key Constraint (VRQ-ID)'
+                    msg = f"Collision detected: '{raw_str}' is already assigned to {existing_emp.full_name} ({existing_emp.designation})"
+                    suggestion = 'Provide an unassigned employee identifier or let VeriQ generate it automatically'
+                elif not raw_str.startswith('VRQ-') and len(raw_str) < 3:
+                    ok = False
+                    msg = f"Employee ID '{raw_str}' does not conform to standardized company ID structure"
+                    suggestion = 'Prefix ID with VRQ- followed by numeric identifier'
+                else:
+                    ok = True
+                    msg = f"Identifier '{raw_str}' conforms to schema and is available"
+
+            results.append({
+                'field': 'Employee Identifier',
+                'submitted_value': raw_val,
+                'result': 'pass' if ok else 'fail',
+                'rule_triggered': rule,
+                'reason': msg,
+                'suggestion': suggestion if not ok else None
+            })
+
     # 1. Email Test
     if field in ('email', 'all'):
-        raw_val = data.get('value') if field == 'email' else data.get('email', '')
+        raw_val = data.get('email') if (data.get('email') is not None and data.get('email') != '') else data.get('value', '')
         ok, msg = validate_email(raw_val)
         rule = 'RFC-5322 Email Format'
         suggestion = 'Provide a properly formatted email e.g. alex.chen@veriq.com'
 
         if ok:
-            # Check duplicate email against database
+            # Check duplicate email against database (Employee & User accounts)
             dup = Employee.query.filter_by(email=str(raw_val).strip().lower()).first()
             if dup:
                 ok = False
                 rule = 'Email Uniqueness Constraint'
                 msg = f"Email '{raw_val}' conflicts with existing record for {dup.full_name} ({dup.employee_id})"
                 suggestion = 'Use a distinct company email address not currently registered in the database'
+            else:
+                from app.models.user import User
+                dup_user = User.query.filter_by(email=str(raw_val).strip().lower()).first()
+                if dup_user:
+                    ok = False
+                    rule = 'Email Uniqueness Constraint'
+                    msg = f"Email '{raw_val}' conflicts with registered administrator account for {dup_user.full_name}"
+                    suggestion = 'Use a distinct company email address not currently registered in the database'
 
         results.append({
             'field': 'Email Address',
@@ -46,7 +88,7 @@ def test_validation():
 
     # 2. Phone Test
     if field in ('phone', 'all'):
-        raw_val = data.get('value') if field == 'phone' else data.get('phone', '')
+        raw_val = data.get('phone') if (data.get('phone') is not None and data.get('phone') != '') else data.get('value', '')
         ok, msg = validate_phone(raw_val)
         results.append({
             'field': 'Phone Number',
@@ -59,7 +101,7 @@ def test_validation():
 
     # 3. Salary Test
     if field in ('salary', 'all'):
-        raw_val = data.get('value') if field == 'salary' else data.get('salary', '')
+        raw_val = data.get('salary') if (data.get('salary') is not None and data.get('salary') != '') else data.get('value', '')
         ok, msg = validate_salary(raw_val)
         results.append({
             'field': 'Compensation / Salary',
@@ -72,7 +114,7 @@ def test_validation():
 
     # 4. Joining Date Test
     if field in ('date', 'joining_date', 'all'):
-        raw_val = data.get('value') if field in ('date', 'joining_date') else data.get('joining_date', '')
+        raw_val = data.get('joining_date') if (data.get('joining_date') is not None and data.get('joining_date') != '') else data.get('value', '')
         ok, msg = validate_joining_date(raw_val)
         results.append({
             'field': 'Joining Date',
@@ -85,7 +127,7 @@ def test_validation():
 
     # 5. Full Name / Required Field Test
     if field in ('full_name', 'all'):
-        raw_val = data.get('value') if field == 'full_name' else data.get('full_name', '')
+        raw_val = data.get('full_name') if (data.get('full_name') is not None and data.get('full_name') != '') else data.get('value', '')
         val_str = str(raw_val or '').strip()
         ok = len(val_str) >= 2
         results.append({

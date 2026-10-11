@@ -23,6 +23,7 @@ import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
+import ConfirmationModal from '../components/ui/ConfirmationModal';
 import Pagination from '../components/ui/Pagination';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
@@ -472,32 +473,16 @@ export default function Employees() {
       </Modal>
 
       {/* ── Delete Confirmation Dialog ──────────────────────── */}
-      <Modal
+      <ConfirmationModal
         isOpen={!!deleteConfirmEmp}
         onClose={() => setDeleteConfirmEmp(null)}
+        onConfirm={handleDelete}
         title="Confirm Employee Deletion"
-        subtitle="This action is audited and logged in the immutable audit trail"
-        maxWidth="max-w-md"
-      >
-        <div className="space-y-4 text-xs">
-          <div className="p-3 rounded-xl bg-coral/10 border border-coral/30 text-coral flex items-start gap-2.5">
-            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              Are you sure you want to permanently delete record for{' '}
-              <strong className="font-bold underline">{deleteConfirmEmp?.full_name}</strong> (
-              <span className="font-mono">{deleteConfirmEmp?.employee_id}</span>)?
-            </p>
-          </div>
-          <div className="flex justify-end gap-2.5 pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setDeleteConfirmEmp(null)}>
-              Cancel
-            </Button>
-            <Button variant="danger" size="sm" onClick={handleDelete}>
-              Confirm Delete
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        message={`Are you sure you want to permanently delete record for ${deleteConfirmEmp?.full_name} (${deleteConfirmEmp?.employee_id})? This action is audited and logged in the immutable audit trail.`}
+        confirmText="Confirm Delete"
+        cancelText="Cancel"
+        isDanger={true}
+      />
 
       {/* ── CSV Import Modal with Validation Results ─────────── */}
       <Modal

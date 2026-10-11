@@ -21,6 +21,7 @@ import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
+import ConfirmationModal from '../components/ui/ConfirmationModal';
 import Skeleton from '../components/ui/Skeleton';
 
 export default function Settings() {
@@ -39,6 +40,7 @@ export default function Settings() {
   const [newDeptName, setNewDeptName] = useState('');
   const [newDeptCode, setNewDeptCode] = useState('');
   const [deptSubmitting, setDeptSubmitting] = useState(false);
+  const [deptToDelete, setDeptToDelete] = useState(null);
 
   const { user, checkAuth } = useAuth();
   const { isDark, toggleTheme } = useTheme();
@@ -111,11 +113,12 @@ export default function Settings() {
     }
   };
 
-  const handleDeleteDepartment = async (id, name) => {
-    if (!window.confirm(`Deactivate department '${name}'?`)) return;
+  const handleDeleteDepartment = async () => {
+    if (!deptToDelete) return;
     try {
-      await departmentsAPI.delete(id);
-      toast.success(`Department '${name}' deactivated`);
+      await departmentsAPI.delete(deptToDelete.id);
+      toast.success(`Department '${deptToDelete.name}' deactivated`);
+      setDeptToDelete(null);
       departmentsAPI.getAll().then((res) => setDepartments(res.data.departments || []));
     } catch (err) {
       toast.error(err.formattedMessage || 'Failed to delete department');
@@ -281,7 +284,7 @@ export default function Settings() {
                   </span>
                 </div>
                 <button
-                  onClick={() => handleDeleteDepartment(dept.id, dept.name)}
+                  onClick={() => setDeptToDelete(dept)}
                   className="p-1.5 text-muted hover:text-coral transition-colors"
                   title="Deactivate department"
                 >
@@ -377,6 +380,18 @@ export default function Settings() {
           </div>
         </form>
       </Modal>
+
+      {/* ── Deactivate Department Confirmation ───────────────── */}
+      <ConfirmationModal
+        isOpen={!!deptToDelete}
+        onClose={() => setDeptToDelete(null)}
+        onConfirm={handleDeleteDepartment}
+        title="Deactivate Business Department"
+        message={`Are you sure you want to deactivate department '${deptToDelete?.name}'? Active employee records will remain preserved.`}
+        confirmText="Deactivate Department"
+        cancelText="Cancel"
+        isDanger={true}
+      />
     </div>
   );
 }
