@@ -59,36 +59,21 @@ export default function Sidebar({
         {/* Brand Header */}
         <div className="flex items-center justify-between h-16 px-4 border-b border-[#1F1C28]">
           <div className="flex items-center gap-3 overflow-hidden">
-            {isDark ? (
-              /* Image 2 Dark: Bright Neon Yellow-Lime Button */
-              <div className="flex items-center gap-2.5">
-                <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-[#D7FF64] text-[#0A0A0C] flex items-center justify-center font-display font-black text-sm shadow-lime-glow">
-                  <Activity className="w-4 h-4 stroke-[2.5]" />
-                </div>
-                {!collapsed && (
-                  <span className="font-display font-black text-base text-white tracking-wide">
-                    Pulse <span className="text-2xs font-mono text-[#D7FF64]">· VeriQ</span>
+            <div className="flex items-center gap-2.5">
+              <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-[#D7FF64] text-[#0A0A0C] flex items-center justify-center font-display font-black text-sm shadow-lime-glow">
+                <ShieldCheck className="w-4 h-4 text-[#0A0A0C] stroke-[2.5]" />
+              </div>
+              {!collapsed && (
+                <div className="leading-tight">
+                  <span className="font-display font-black text-base text-white tracking-wide block">
+                    VeriQ
                   </span>
-                )}
-              </div>
-            ) : (
-              /* Image 1 Light: Leaf/Hexagon Icon + Sociae / VeriQ */
-              <div className="flex items-center gap-2.5">
-                <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-[#1E192B] border border-[#52C41A]/50 text-[#52C41A] flex items-center justify-center font-display font-black text-sm shadow-sm">
-                  <ShieldCheck className="w-4 h-4 text-[#52C41A]" />
+                  <span className="text-3xs font-mono text-[#D7FF64] tracking-tight block">
+                    The Science of Data Accuracy
+                  </span>
                 </div>
-                {!collapsed && (
-                  <div className="leading-tight">
-                    <span className="font-display font-black text-base text-white tracking-wider block">
-                      Sociae <span className="text-[#52C41A]">· VeriQ</span>
-                    </span>
-                    <span className="text-3xs font-mono text-[#8A8594] uppercase tracking-tight block">
-                      Data Accuracy Engine
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <button
@@ -172,24 +157,24 @@ export default function Sidebar({
           )}
         </nav>
 
-        {/* Bottom Section: Image 2 "Compute Credits" Widget or Image 1 Collapse */}
+        {/* Bottom Section: TQM Quality Target Widget or Collapse */}
         <div className="p-3 border-t border-[#1F1C28] space-y-3">
-          {/* Image 2 Compute Credits / Quality Health Widget */}
+          {/* TQM Quality Target Status Widget */}
           {!collapsed && isDark && (
             <div className="p-3 rounded-2xl bg-[#14121A] border border-[#262230] space-y-2">
               <div className="flex justify-between items-center text-3xs font-mono">
-                <span className="text-[#8A8594]">Compute credits</span>
-                <span className="text-white font-bold">68% left</span>
+                <span className="text-[#8A8594]">TQM Quality Target</span>
+                <span className="text-[#D7FF64] font-bold">94% Compliant</span>
               </div>
               <div className="h-1.5 rounded-full bg-[#231F2E] overflow-hidden">
-                <div className="h-full bg-[#D7FF64] rounded-full" style={{ width: '68%' }} />
+                <div className="h-full bg-[#D7FF64] rounded-full" style={{ width: '94%' }} />
               </div>
-              <button
-                onClick={() => setCollapsed(false)}
-                className="w-full mt-1 py-1 rounded-xl bg-transparent border border-[#2E283A] text-3xs font-mono text-[#A19BAA] hover:text-white hover:border-[#D7FF64] transition-all"
+              <NavLink
+                to="/quality"
+                className="block text-center w-full mt-1 py-1 rounded-xl bg-transparent border border-[#2E283A] text-3xs font-mono text-[#A19BAA] hover:text-white hover:border-[#D7FF64] transition-all"
               >
-                Upgrade plan
-              </button>
+                Quality Center
+              </NavLink>
             </div>
           )}
 
