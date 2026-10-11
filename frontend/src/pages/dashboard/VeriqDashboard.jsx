@@ -63,15 +63,26 @@ export default function VeriqDashboard({
   const overallScore = Math.round(summary?.quality_score ?? 94);
   const scores = summary?.quality_scores || {};
 
-  // Validation Pass Rate Calculation (Section 7)
+  // Validation Pass Rate Calculation (Section 4 & 7)
   const totalValChecks =
+    validationStats?.total_checks ??
     validationStats?.total ??
-    (totalEmployees > 0 ? totalEmployees * 4 + errorsPrevented : 0);
-  const passedValChecks =
-    validationStats?.passed ?? (totalEmployees > 0 ? totalEmployees * 4 : 0);
-  const failedValChecks =
-    validationStats?.failed ?? errorsPrevented;
+    (validationStats?.passed_checks != null && validationStats?.failed_checks != null
+      ? validationStats.passed_checks + validationStats.failed_checks
+      : 0);
 
+  const passedValChecks =
+    validationStats?.passed_checks ??
+    validationStats?.passed ??
+    0;
+
+  const failedValChecks =
+    validationStats?.failed_checks ??
+    validationStats?.failed ??
+    validationStats?.errors_prevented ??
+    0;
+
+  // Pass Rate = Passed Checks / Total Checks * 100
   const validationPassRate =
     totalValChecks > 0 ? Math.round((passedValChecks / totalValChecks) * 100) : null;
 
@@ -98,20 +109,33 @@ export default function VeriqDashboard({
           },
         ];
 
-  // Common Data Errors (Section 10B)
-  const commonErrors =
-    paretoData && paretoData.length > 0
-      ? paretoData.slice(0, 4).map((p) => ({
+  // Quality Gate Triggers sorted by frequency, highest first (Section 3 & 5)
+  const commonErrors = (() => {
+    if (validationStats?.top_rules && validationStats.top_rules.length > 0) {
+      return [...validationStats.top_rules]
+        .map((r) => ({
+          name: r.rule,
+          count: r.count,
+        }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5);
+    }
+    if (paretoData && paretoData.length > 0) {
+      return [...paretoData]
+        .map((p) => ({
           name: p.category,
           count: p.count,
-          pct: p.cumulative_pct,
         }))
-      : [
-          { name: 'Invalid Email Format (RFC-5322)', count: Math.max(errorsPrevented, 5), pct: 40 },
-          { name: 'Missing Required Designation', count: Math.max(Math.round(errorsPrevented * 0.7), 3), pct: 65 },
-          { name: 'Invalid Phone Bounds (E.164)', count: Math.max(Math.round(errorsPrevented * 0.4), 2), pct: 85 },
-          { name: 'Duplicate Employee Identifier', count: Math.max(Math.round(errorsPrevented * 0.2), 1), pct: 100 },
-        ];
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5);
+    }
+    return [
+      { name: 'Invalid Email Format (RFC-5322)', count: Math.max(failedValChecks, 5) },
+      { name: 'Missing Required Designation', count: Math.max(Math.round(failedValChecks * 0.7), 3) },
+      { name: 'Invalid Phone Bounds (E.164)', count: Math.max(Math.round(failedValChecks * 0.4), 2) },
+      { name: 'Duplicate Employee Identifier', count: Math.max(Math.round(failedValChecks * 0.2), 1) },
+    ].sort((a, b) => b.count - a.count);
+  })();
 
   // Daily Data Activity Heatmap Matrix (Section 8)
   const heatmapMatrix = [
@@ -640,74 +664,109 @@ export default function VeriqDashboard({
             </p>
 
             {/* Pass Rate Gauge */}
-            {totalValChecks > 0 ? (
+            {totalValChecks > 0 && validationPassRate !== null ? (
               <div className="py-2">
-                <div className="relative w-40 h-24 mx-auto flex items-end justify-center">
-                  <svg viewBox="0 0 100 55" className="w-full h-full overflow-visible">
+                <div className="w-full max-w-[240px] mx-auto">
+                  <svg viewBox="0 0 240 145" className="w-full h-auto overflow-visible select-none">
+                    {/* Subtle Background Arc */}
                     <path
-                      d="M 10 50 A 40 40 0 0 1 90 50"
+                      d="M 30 130 A 90 90 0 0 1 210 130"
                       fill="none"
                       stroke="#EAE5D8"
-                      className="dark:stroke-[#282534]"
-                      strokeWidth="9"
+                      className="dark:stroke-[#252230]"
+                      strokeWidth="14"
                       strokeLinecap="round"
                     />
+                    {/* Electric Lime Progress Arc */}
                     <path
-                      d="M 10 50 A 40 40 0 0 1 90 50"
+                      d="M 30 130 A 90 90 0 0 1 210 130"
                       fill="none"
                       stroke="#D7FF64"
-                      strokeWidth="9"
-                      strokeDasharray="125.6"
-                      strokeDashoffset={125.6 * (1 - Math.min(validationPassRate || 97, 100) / 100)}
+                      strokeWidth="14"
+                      strokeDasharray="282.74"
+                      strokeDashoffset={282.74 * (1 - Math.min(Math.max(validationPassRate, 0), 100) / 100)}
                       strokeLinecap="round"
                     />
-                  </svg>
-                  <div className="absolute bottom-1 text-center">
-                    <span className="font-display font-black text-2xl text-charcoal-900 dark:text-white">
+                    {/* Centered Percentage (Largest element) */}
+                    <text
+                      x="120"
+                      y="90"
+                      textAnchor="middle"
+                      className="font-display font-black text-4xl fill-charcoal-900 dark:fill-white"
+                    >
                       {validationPassRate}%
-                    </span>
-                    <span className="block text-4xs text-muted-dark dark:text-[#8A8594] font-mono mt-0.5">
+                    </text>
+                    {/* Constraints Satisfied (Underneath percentage, zero overlap) */}
+                    <text
+                      x="120"
+                      y="114"
+                      textAnchor="middle"
+                      className="font-mono text-xs font-semibold fill-muted-dark dark:fill-[#8A8594]"
+                    >
                       constraints satisfied
-                    </span>
-                  </div>
+                    </text>
+                  </svg>
                 </div>
 
-                <div className="flex items-center justify-center gap-4 text-3xs font-mono pt-3 border-t border-[#E8E2D2] dark:border-[#282534]">
-                  <span className="flex items-center gap-1.5 text-[#2E7D32] dark:text-[#D7FF64]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D7FF64]" />
-                    {passedValChecks} Passed
-                  </span>
-                  <span className="flex items-center gap-1.5 text-[#E53935] dark:text-[#FF7070]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF7070]" />
-                    {failedValChecks} Failed
-                  </span>
-                  <span className="text-muted-dark dark:text-[#7A7584]">
-                    Total: {totalValChecks}
-                  </span>
+                {/* Validation Summary Row */}
+                <div className="flex flex-wrap items-center justify-between sm:justify-center gap-3 sm:gap-6 py-2.5 px-3 my-3 rounded-xl bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2] dark:border-[#282534] text-xs font-mono">
+                  <div className="flex items-center gap-1.5 font-bold text-[#2E7D32] dark:text-[#D7FF64]">
+                    <span className="w-2 h-2 rounded-full bg-[#D7FF64] flex-shrink-0" />
+                    <span>{passedValChecks} Passed</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 font-bold text-[#E53935] dark:text-[#FF7070]">
+                    <span className="w-2 h-2 rounded-full bg-[#FF7070] flex-shrink-0" />
+                    <span>{failedValChecks} Failed</span>
+                  </div>
+                  <div className="font-bold text-muted-dark dark:text-[#8A8594]">
+                    <span>Total: {totalValChecks}</span>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="py-8 text-center text-xs font-mono text-muted-dark dark:text-[#8A8594]">
-                No validation data yet
+              <div className="py-8 text-center">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#F8F5ED] dark:bg-[#1E1B26] text-muted-dark dark:text-[#8A8594] mb-2">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <p className="text-xs font-mono font-bold text-charcoal-800 dark:text-white">
+                  No validation data yet
+                </p>
+                <p className="text-3xs text-muted-dark dark:text-[#8A8594] mt-0.5">
+                  Execute test records in Validation Lab
+                </p>
               </div>
             )}
 
-            {/* Common Data Errors (Section 10B) */}
-            <div className="pt-4 mt-2 border-t border-[#E8E2D2] dark:border-[#282534] space-y-2">
-              <span className="text-3xs font-mono font-bold text-charcoal-700 dark:text-[#A19BAA] uppercase tracking-wider block">
-                Top Quality Gate Triggers
-              </span>
+            {/* TOP QUALITY GATE TRIGGERS */}
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-2xs font-mono font-bold tracking-wider text-charcoal-700 dark:text-[#A19BAA] uppercase">
+                  TOP QUALITY GATE TRIGGERS
+                </h4>
+                <span className="text-4xs font-mono text-muted-dark dark:text-[#6B6575]">
+                  Frequency
+                </span>
+              </div>
+
               <div className="space-y-1.5">
-                {commonErrors.map((err, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-3xs font-mono">
-                    <span className="truncate max-w-[210px] text-charcoal-800 dark:text-[#C5BFD0]">
-                      {err.name}
+                {commonErrors.map((trig, idx) => (
+                  <div
+                    key={trig.name || idx}
+                    className="flex items-center justify-between gap-3 py-1.5 px-3 rounded-lg bg-[#F8F5ED] dark:bg-[#1E1B26] border border-[#E8E2D2]/60 dark:border-[#282534]/70 transition-colors hover:border-[#D7FF64]/40 text-xs font-mono"
+                  >
+                    <span className="text-charcoal-800 dark:text-[#C5BFD0] font-medium truncate flex-1 leading-snug">
+                      {trig.name}
                     </span>
-                    <span className="px-1.5 py-0.2 rounded bg-[#EAE5D8] dark:bg-[#252230] text-charcoal-900 dark:text-[#D7FF64] font-bold">
-                      {err.count}
+                    <span className="px-2 py-0.5 rounded-md bg-[#EAE5D8] dark:bg-[#2A2638] text-charcoal-900 dark:text-[#D7FF64] font-bold text-2xs min-w-[36px] text-center flex-shrink-0">
+                      {trig.count}
                     </span>
                   </div>
                 ))}
+                {commonErrors.length === 0 && (
+                  <p className="text-xs font-mono text-muted-dark py-2 text-center">
+                    No quality gate triggers recorded.
+                  </p>
+                )}
               </div>
             </div>
           </div>
