@@ -5,8 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import LoadingState from '../components/ui/LoadingState';
-import LightDashboard from './dashboard/LightDashboard';
-import DarkDashboard from './dashboard/DarkDashboard';
+import VeriqDashboard from './dashboard/VeriqDashboard';
 
 export default function Dashboard() {
   const [summary, setSummary] = useState(null);
@@ -99,9 +98,5 @@ export default function Dashboard() {
     navigate,
   };
 
-  return isDark ? (
-    <DarkDashboard {...commonProps} />
-  ) : (
-    <LightDashboard {...commonProps} />
-  );
+  return <VeriqDashboard {...commonProps} />;
 }
