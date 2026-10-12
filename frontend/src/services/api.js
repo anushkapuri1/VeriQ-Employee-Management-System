@@ -64,9 +64,18 @@ export const validationAPI = {
 };
 
 export const tqmAPI = {
+  getOverview: () => api.get('/tqm/overview'),
   getPareto: () => api.get('/tqm/pareto'),
   getImprovement: () => api.get('/tqm/improvement'),
   getPdca: () => api.get('/tqm/pdca'),
+  getFishbone: () => api.get('/tqm/fishbone'),
+  addFishboneCause: (data) => api.post('/tqm/fishbone', data),
+  deleteFishboneCause: (id) => api.delete(`/tqm/fishbone/${id}`),
+  saveFishboneConclusion: (data) => api.post('/tqm/fishbone/conclusion', data),
+  getInitiatives: (params) => api.get('/tqm/initiatives', { params }),
+  createInitiative: (data) => api.post('/tqm/initiatives', data),
+  updateInitiative: (id, data) => api.put(`/tqm/initiatives/${id}`, data),
+  deleteInitiative: (id) => api.delete(`/tqm/initiatives/${id}`),
 };
 
 export const auditAPI = {
