@@ -10,6 +10,7 @@ from app.services.validation import validate_employee_data
 from app.services.audit_service import log_event
 from app.services.quality_service import run_quality_scan
 from app.utils.csv_helper import employees_to_csv, parse_csv_employees
+from app.utils.auth_decorators import roles_required
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -67,7 +68,7 @@ def list_employees():
     })
 
 @employees_bp.route('', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def create_employee():
     data = request.get_json() or {}
     validation = validate_employee_data(data)
@@ -134,7 +135,7 @@ def get_employee(emp_id):
     return jsonify({'employee': emp.to_dict()})
 
 @employees_bp.route('/<int:emp_id>', methods=['PUT'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def update_employee(emp_id):
     emp = db.session.get(Employee, emp_id)
     if not emp:
@@ -195,7 +196,7 @@ def update_employee(emp_id):
     })
 
 @employees_bp.route('/<int:emp_id>', methods=['DELETE'])
-@login_required
+@roles_required('admin')
 def delete_employee(emp_id):
     emp = db.session.get(Employee, emp_id)
     if not emp:
@@ -239,7 +240,7 @@ def export_employees():
     )
 
 @employees_bp.route('/import', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def import_employees():
     if 'file' not in request.files:
         return jsonify({'error': 'No file was provided in the upload'}), 400

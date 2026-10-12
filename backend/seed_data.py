@@ -249,21 +249,14 @@ def seed_database(reset: bool = False):
 
         db.create_all()
 
-        # 1. Administrator User
-        admin = User.query.filter_by(email='admin@veriq.demo').first()
-        if not admin:
-            admin = User(
-                email='admin@veriq.demo',
-                full_name='Chief Quality Officer (Admin)',
-                role='admin',
-                is_active=True
-            )
-            admin.set_password('Admin@123')
-            db.session.add(admin)
-            db.session.flush()
-            print("[+] Created default administrator: admin@veriq.demo / Admin@123")
+        # 1. Administrator Account Provisioning Notice
+        # In compliance with security standards, static demo administrator credentials are not seeded.
+        # Administrators must be provisioned through: python create_admin.py
+        admin_count = User.query.filter_by(role='admin').count()
+        if admin_count == 0:
+            print("[i] Notice: No administrator found. Provision one via: python create_admin.py")
         else:
-            print("[-] Administrator account exists: admin@veriq.demo")
+            print(f"[+] Active administrator accounts registered: {admin_count}")
 
         # 2. Departments
         dept_map = {}
@@ -331,9 +324,8 @@ def seed_database(reset: bool = False):
         print("\n" + "=" * 50)
         print("VeriQ Database Initialization Complete!")
         print("=" * 50)
-        print("Demo Credentials:")
-        print("  Email:    admin@veriq.demo")
-        print("  Password: Admin@123")
+        print("Security Notice: No static demo credentials seeded.")
+        print("To provision an administrator, run: python create_admin.py")
         print("=" * 50)
 
 if __name__ == '__main__':

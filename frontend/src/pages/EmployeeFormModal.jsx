@@ -201,7 +201,7 @@ export default function EmployeeFormModal({
             type="email"
             value={formData.email}
             onChange={handleChange}
-            placeholder="marcus.vance@veriq.demo"
+            placeholder="marcus.vance@company.com"
             required
             error={errors.email}
           />

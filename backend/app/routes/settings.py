@@ -3,6 +3,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.models.data_quality import QualityTarget
 from app.models.user import User
+from app.utils.auth_decorators import roles_required
 
 settings_bp = Blueprint('settings', __name__)
 
@@ -41,7 +42,7 @@ def get_settings():
     })
 
 @settings_bp.route('', methods=['PUT'])
-@login_required
+@roles_required('admin')
 def update_settings():
     data = request.get_json() or {}
 

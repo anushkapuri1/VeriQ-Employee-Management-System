@@ -3,6 +3,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.models.department import Department
 from app.services.audit_service import log_event
+from app.utils.auth_decorators import roles_required
 
 departments_bp = Blueprint('departments', __name__)
 
@@ -13,7 +14,7 @@ def list_departments():
     return jsonify({'departments': [d.to_dict() for d in depts]})
 
 @departments_bp.route('', methods=['POST'])
-@login_required
+@roles_required('admin')
 def create_department():
     data = request.get_json() or {}
     name = (data.get('name') or '').strip()
@@ -52,7 +53,7 @@ def create_department():
     }), 201
 
 @departments_bp.route('/<int:dept_id>', methods=['PUT'])
-@login_required
+@roles_required('admin')
 def update_department(dept_id):
     dept = db.session.get(Department, dept_id)
     if not dept:
@@ -99,7 +100,7 @@ def update_department(dept_id):
     })
 
 @departments_bp.route('/<int:dept_id>', methods=['DELETE'])
-@login_required
+@roles_required('admin')
 def delete_department(dept_id):
     dept = db.session.get(Department, dept_id)
     if not dept:

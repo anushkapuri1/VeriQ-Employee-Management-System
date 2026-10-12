@@ -7,6 +7,7 @@ from app.models.data_quality import DataQualityIssue, QualityTarget, ValidationE
 from app.models.tqm import TqmInitiative, FishboneCause
 from app.services.quality_service import calculate_quality_scores
 from app.services.audit_service import log_event
+from app.utils.auth_decorators import roles_required
 
 tqm_bp = Blueprint('tqm', __name__)
 
@@ -335,7 +336,7 @@ def get_fishbone():
     })
 
 @tqm_bp.route('/fishbone', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def add_fishbone_cause():
     """Add a new suspected cause under a fishbone category, optionally tied to a defect."""
     ensure_tqm_tables()
@@ -358,7 +359,7 @@ def add_fishbone_cause():
     )
     db.session.add(new_cause)
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     log_event(
         user_email=user_email,
         action='CREATE',
@@ -373,7 +374,7 @@ def add_fishbone_cause():
     }), 201
 
 @tqm_bp.route('/fishbone/<int:cause_id>', methods=['DELETE'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def delete_fishbone_cause(cause_id):
     """Remove a fishbone cause."""
     cause = db.session.get(FishboneCause, cause_id)
@@ -385,7 +386,7 @@ def delete_fishbone_cause(cause_id):
     return jsonify({'message': 'Causal factor removed successfully'})
 
 @tqm_bp.route('/fishbone/conclusion', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def save_fishbone_conclusion():
     """Save or update the overall root cause conclusion."""
     ensure_tqm_tables()
@@ -406,7 +407,7 @@ def save_fishbone_conclusion():
         )
         db.session.add(marker)
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     log_event(
         user_email=user_email,
         action='UPDATE',
@@ -457,7 +458,7 @@ def list_initiatives():
     })
 
 @tqm_bp.route('/initiatives', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def create_initiative():
     """Create a new continuous improvement initiative."""
     ensure_tqm_tables()
@@ -497,7 +498,7 @@ def create_initiative():
     )
     db.session.add(init)
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     log_event(
         user_email=user_email,
         action='CREATE',
@@ -512,7 +513,7 @@ def create_initiative():
     }), 201
 
 @tqm_bp.route('/initiatives/<int:init_id>', methods=['PUT'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def update_initiative(init_id):
     """Update continuous improvement initiative details."""
     init = db.session.get(TqmInitiative, init_id)
@@ -554,7 +555,7 @@ def update_initiative(init_id):
 
     init.updated_at = datetime.now(timezone.utc)
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     log_event(
         user_email=user_email,
         action='UPDATE',
@@ -570,7 +571,7 @@ def update_initiative(init_id):
     })
 
 @tqm_bp.route('/initiatives/<int:init_id>', methods=['DELETE'])
-@login_required
+@roles_required('admin')
 def delete_initiative(init_id):
     """Delete continuous improvement initiative."""
     init = db.session.get(TqmInitiative, init_id)
@@ -580,7 +581,7 @@ def delete_initiative(init_id):
     title = init.title
     db.session.delete(init)
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     log_event(
         user_email=user_email,
         action='DELETE',

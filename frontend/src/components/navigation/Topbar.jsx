@@ -173,13 +173,13 @@ export default function Topbar({ setMobileOpen }) {
             <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#181620] border border-canvas-border dark:border-[#2B2738] shadow-2xl p-2 text-xs z-50 animate-scale-up">
               <div className="px-3 py-2 border-b border-canvas-border dark:border-charcoal-700/80 mb-1">
                 <p className="font-bold text-xs text-charcoal-900 dark:text-ivory truncate">
-                  {user?.full_name || 'VeriQ Administrator'}
+                  {user?.full_name || 'Active User'}
                 </p>
                 <p className="text-2xs font-mono text-muted truncate">
-                  {user?.email || 'admin@veriq.demo'}
+                  {user?.email || 'authenticated@veriq.local'}
                 </p>
                 <span className="inline-block mt-1.5 text-3xs font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-lime/20 text-plum-900 dark:text-lime">
-                  {user?.role || 'admin'}
+                  {user?.role || 'viewer'}
                 </span>
               </div>
 

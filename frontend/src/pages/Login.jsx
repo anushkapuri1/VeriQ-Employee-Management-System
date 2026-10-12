@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Eye, EyeOff, Lock, Mail, ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
+import { useNavigate, Link } from 'react-router-dom';
+import { ShieldCheck, Eye, EyeOff, Lock, Mail, ArrowRight, UserPlus, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
-import Input from '../components/ui/Input';
 
 export default function Login() {
-  const [email, setEmail] = useState('admin@veriq.demo');
-  const [password, setPassword] = useState('Admin@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
@@ -21,8 +20,16 @@ export default function Login() {
     e.preventDefault();
     const newErrors = {};
 
-    if (!email.trim()) newErrors.email = 'Email address is required';
-    if (!password) newErrors.password = 'Password is required';
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      newErrors.email = 'Email address is required';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      newErrors.email = 'Please enter a valid email address';
+    }
+
+    if (!password) {
+      newErrors.password = 'Password is required';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -33,19 +40,20 @@ export default function Login() {
     setLoading(true);
 
     try {
-      await login(email.trim(), password);
+      await login(trimmedEmail, password);
       toast.success('Authentication successful. Welcome to VeriQ.');
       navigate('/');
     } catch (err) {
-      toast.error(err.formattedMessage || 'Authentication failed');
-      setErrors({ auth: err.formattedMessage || 'Invalid credentials' });
+      const errorMsg = err.formattedMessage || err.response?.data?.error || 'Invalid email or password.';
+      setErrors({ auth: errorMsg });
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-plum-950 flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden select-none">
+    <div className="min-h-screen bg-plum-950 flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden">
       {/* Editorial Geometric Background Elements */}
       <div className="absolute top-0 right-0 w-96 h-96 bg-plum-800/30 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
       <div className="absolute bottom-0 left-0 w-96 h-96 bg-lime/10 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
@@ -71,104 +79,133 @@ export default function Login() {
         {/* Login Card */}
         <div className="bg-plum-900/90 border border-plum-700/80 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-md space-y-6">
           <div className="border-b border-plum-800 pb-4">
-            <h2 className="font-display font-bold text-lg text-ivory">Portal Authentication</h2>
+            <h2 className="font-display font-bold text-lg text-ivory">Sign In</h2>
             <p className="text-xs text-muted-light mt-0.5">
-              Enter your authorized credentials to access quality metrics
+              Enter your credentials to access the verified employee platform
             </p>
           </div>
 
           {errors.auth && (
-            <div className="p-3 rounded-xl bg-coral/15 border border-coral/30 text-coral text-xs font-semibold animate-fade-in flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-coral flex-shrink-0" />
-              <span>{errors.auth}</span>
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-coral/15 border border-coral/30 text-coral text-xs font-semibold animate-fade-in flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-coral" />
+              <span className="leading-relaxed">{errors.auth}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {/* Email Address */}
             <div className="space-y-1">
-              <label className="block text-xs font-semibold tracking-wide uppercase text-ivory-200">
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-semibold tracking-wide uppercase text-ivory-200"
+              >
                 Email Address
               </label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-3 w-4 h-4 text-muted-light pointer-events-none" />
                 <input
+                  id="login-email"
                   type="email"
+                  autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@veriq.demo"
-                  className="w-full bg-plum-950/80 border border-plum-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:border-lime focus:ring-2 focus:ring-lime/30 transition-all"
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: null }));
+                  }}
+                  placeholder="name@company.com"
+                  aria-required="true"
+                  aria-invalid={!!errors.email}
+                  disabled={loading}
+                  className={`w-full bg-plum-950/80 border rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:ring-2 transition-all ${
+                    errors.email
+                      ? 'border-coral focus:border-coral focus:ring-coral/30'
+                      : 'border-plum-700 focus:border-lime focus:ring-lime/30'
+                  }`}
                 />
               </div>
               {errors.email && (
-                <p className="text-xs text-coral font-medium mt-1">{errors.email}</p>
+                <p className="text-xs text-coral font-medium mt-1 animate-fade-in">{errors.email}</p>
               )}
             </div>
 
+            {/* Password */}
             <div className="space-y-1">
-              <label className="block text-xs font-semibold tracking-wide uppercase text-ivory-200">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold tracking-wide uppercase text-ivory-200"
+              >
                 Password
               </label>
               <div className="relative">
                 <Lock className="absolute left-3.5 top-3 w-4 h-4 text-muted-light pointer-events-none" />
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errors.password) setErrors((prev) => ({ ...prev, password: null }));
+                  }}
                   placeholder="••••••••••••"
-                  className="w-full bg-plum-950/80 border border-plum-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:border-lime focus:ring-2 focus:ring-lime/30 transition-all font-mono"
+                  aria-required="true"
+                  aria-invalid={!!errors.password}
+                  disabled={loading}
+                  className={`w-full bg-plum-950/80 border rounded-xl pl-10 pr-10 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:ring-2 transition-all font-mono ${
+                    errors.password
+                      ? 'border-coral focus:border-coral focus:ring-coral/30'
+                      : 'border-plum-700 focus:border-lime focus:ring-lime/30'
+                  }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-3 text-muted-light hover:text-ivory transition-colors"
+                  className="absolute right-3.5 top-3 text-muted-light hover:text-ivory transition-colors focus:outline-none"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  tabIndex={0}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
               {errors.password && (
-                <p className="text-xs text-coral font-medium mt-1">{errors.password}</p>
+                <p className="text-xs text-coral font-medium mt-1 animate-fade-in">{errors.password}</p>
               )}
             </div>
 
+            {/* Submit Button */}
             <Button
               type="submit"
               variant="primary"
               size="lg"
               loading={loading}
-              className="w-full mt-2"
+              disabled={loading}
+              className="w-full mt-2 font-display font-bold tracking-wide"
             >
-              Authenticate &amp; Enter VeriQ
+              Sign In to VeriQ
               <ArrowRight className="w-4 h-4" />
             </Button>
           </form>
 
-          {/* Development Demo Credentials Callout */}
-          <div className="p-4 rounded-2xl bg-plum-950/70 border border-lime/30 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold font-display text-lime">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Development Demo Credentials</span>
-            </div>
-            <p className="text-2xs text-muted-light leading-relaxed">
-              Default administrator account pre-configured for evaluation:
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-2xs font-mono bg-plum-900/80 p-2.5 rounded-xl border border-plum-800">
-              <div>
-                <span className="text-muted block">EMAIL</span>
-                <span className="text-ivory font-semibold">admin@veriq.demo</span>
-              </div>
-              <div>
-                <span className="text-muted block">PASSWORD</span>
-                <span className="text-ivory font-semibold">Admin@123</span>
-              </div>
-            </div>
+          {/* Registration Navigation Link */}
+          <div className="pt-4 border-t border-plum-800/80 flex items-center justify-between text-xs">
+            <span className="text-muted-light">Need an account?</span>
+            <Link
+              to="/register"
+              className="inline-flex items-center gap-1.5 text-lime hover:underline font-semibold transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Create an account</span>
+            </Link>
           </div>
         </div>
 
         {/* Footer info */}
         <div className="text-center text-2xs font-mono text-muted-light space-y-1">
-          <p>VeriQ TQM Employee Management Platform · v1.0.0</p>
-          <p>Data Persistence: SQLite · CSRF Protected · SHA-256 Hashing</p>
+          <p>VeriQ TQM Employee Management Platform · Production Auth</p>
+          <p>Database Verification: SQLite · Session Managed · Werkzeug Cryptography</p>
         </div>
       </div>
     </div>

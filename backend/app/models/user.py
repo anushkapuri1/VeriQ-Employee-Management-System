@@ -9,8 +9,8 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     full_name = db.Column(db.String(100), nullable=False)
-    role = db.Column(db.String(20), default='admin')
-    is_active = db.Column(db.Boolean, default=True)
+    role = db.Column(db.String(20), default='viewer', nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))
@@ -20,6 +20,18 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    @property
+    def is_admin(self):
+        return (self.role or '').lower() == 'admin'
+
+    @property
+    def is_quality_manager(self):
+        return (self.role or '').lower() in ('admin', 'quality_manager')
+
+    @property
+    def is_viewer(self):
+        return (self.role or '').lower() == 'viewer'
 
     def to_dict(self):
         return {

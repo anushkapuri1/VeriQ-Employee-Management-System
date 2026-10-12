@@ -5,6 +5,7 @@ from app import db
 from app.models.data_quality import DataQualityIssue, QualityTarget
 from app.services.quality_service import calculate_quality_scores, run_quality_scan
 from app.services.audit_service import log_event
+from app.utils.auth_decorators import roles_required
 
 quality_bp = Blueprint('quality', __name__)
 
@@ -15,7 +16,7 @@ def get_scores():
     return jsonify(scores)
 
 @quality_bp.route('/scan', methods=['POST'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def trigger_scan():
     run_quality_scan()
     scores = calculate_quality_scores()
@@ -62,7 +63,7 @@ def get_issues():
     })
 
 @quality_bp.route('/issues/<int:issue_id>/resolve', methods=['PUT'])
-@login_required
+@roles_required('admin', 'quality_manager')
 def resolve_issue(issue_id):
     issue = db.session.get(DataQualityIssue, issue_id)
     if not issue:
@@ -85,7 +86,7 @@ def resolve_issue(issue_id):
         issue.resolved_by_id = None
 
     # Track in audit trail for TQM compliance
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
     user_id = current_user.id if hasattr(current_user, 'id') else None
     log_event(
         user_email=user_email,
@@ -130,7 +131,7 @@ def get_targets():
     return jsonify({'targets': [t.to_dict() for t in targets]})
 
 @quality_bp.route('/targets', methods=['POST'])
-@login_required
+@roles_required('admin')
 def save_target():
     data = request.get_json() or {}
     metric_name = (data.get('metric_name') or '').strip()
