@@ -93,11 +93,31 @@ export default function Employees() {
   }, [fetchEmployees]);
 
   useEffect(() => {
-    if (searchParams.get('action') === 'add') {
+    const action = searchParams.get('action');
+    const editId = searchParams.get('editId') || searchParams.get('edit');
+    const searchParam = searchParams.get('search');
+
+    if (searchParam) {
+      setSearch(searchParam);
+    }
+
+    if (action === 'add') {
       setFormModalOpen(true);
       setEmployeeToEdit(null);
+    } else if (editId) {
+      employeesAPI
+        .getById(editId)
+        .then((res) => {
+          if (res.data?.employee) {
+            setEmployeeToEdit(res.data.employee);
+            setFormModalOpen(true);
+          }
+        })
+        .catch(() => {
+          toast.error('Unable to locate employee record for remediation');
+        });
     }
-  }, [searchParams]);
+  }, [searchParams, toast]);
 
   const handleDelete = async () => {
     if (!deleteConfirmEmp) return;

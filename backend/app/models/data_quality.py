@@ -9,13 +9,14 @@ class DataQualityIssue(db.Model):
     description = db.Column(db.Text, nullable=False)
     severity = db.Column(db.String(20), nullable=False)  # Critical, High, Medium, Low
     suggested_correction = db.Column(db.Text)
-    status = db.Column(db.String(20), default='Open')  # Open, Reviewed, Resolved
+    status = db.Column(db.String(30), default='Pending Review')  # Pending Review, Reviewed, Resolved
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     resolved_at = db.Column(db.DateTime)
     resolved_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
 
     def to_dict(self):
         emp = self.employee
+        display_status = 'Pending Review' if self.status == 'Open' else self.status
         return {
             'id': self.id,
             'employee_id': emp.employee_id if emp else None,
@@ -25,7 +26,7 @@ class DataQualityIssue(db.Model):
             'description': self.description,
             'severity': self.severity,
             'suggested_correction': self.suggested_correction,
-            'status': self.status,
+            'status': display_status,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'resolved_at': self.resolved_at.isoformat() if self.resolved_at else None,
         }

@@ -180,6 +180,56 @@ DEMO_EMPLOYEES = [
         'joining_date': '2022-07-14',
         'salary': 122000,
         'status': 'Active'
+    },
+    {
+        'full_name': 'Robert Kowalski',
+        'email': 'robert.k@veriq.demo',
+        'phone': '456-78',
+        'dept': 'Customer Operations',
+        'designation': 'Tier 1 Support Agent',
+        'joining_date': '2023-04-12',
+        'salary': 54000,
+        'status': 'Active'
+    },
+    {
+        'full_name': 'Clara Oswald',
+        'email': 'clara.oswald@invalid-domain',
+        'phone': '+1 (555) 789-4321',
+        'dept': 'Marketing & Growth',
+        'designation': 'Campaign Associate',
+        'joining_date': '2023-09-01',
+        'salary': 62000,
+        'status': 'Active'
+    },
+    {
+        'full_name': 'Samuel Green',
+        'email': 'samuel.green@veriq.demo',
+        'phone': '+1 (555) 890-5432',
+        'dept': 'Finance & Accounting',
+        'designation': 'Junior Auditor',
+        'joining_date': '2024-01-15',
+        'salary': 0,
+        'status': 'Active'
+    },
+    {
+        'full_name': 'Pooja Patel',
+        'email': 'pooja.patel@veriq.demo',
+        'phone': '+1 (555) 901-6543',
+        'dept': 'Product Management',
+        'designation': 'Associate Product Manager',
+        'joining_date': '2028-11-01',
+        'salary': 76000,
+        'status': 'Active'
+    },
+    {
+        'full_name': 'Devon Vance',
+        'email': 'devon.vance@veriq.demo',
+        'phone': '+1 (555) 012-7654',
+        'dept': 'Engineering',
+        'designation': '',
+        'joining_date': '2024-03-01',
+        'salary': 92000,
+        'status': 'Active'
     }
 ]
 
@@ -235,12 +285,20 @@ def seed_database(reset: bool = False):
                 print(f"[+] Configured Quality Target: {metric_name} = {target_val}%")
 
         # 4. Employees
-        for idx, emp_spec in enumerate(DEMO_EMPLOYEES, start=1):
+        for emp_spec in DEMO_EMPLOYEES:
             existing = Employee.query.filter_by(email=emp_spec['email']).first()
             if not existing:
                 dept_obj = dept_map.get(emp_spec['dept'])
+                # Generate unique employee_id
+                last_emp = Employee.query.order_by(Employee.id.desc()).first()
+                next_num = (last_emp.id + 1) if last_emp else 1
+                emp_code = f'VRQ-{next_num:05d}'
+                while Employee.query.filter_by(employee_id=emp_code).first():
+                    next_num += 1
+                    emp_code = f'VRQ-{next_num:05d}'
+
                 emp = Employee(
-                    employee_id=f'VRQ-{idx:05d}',
+                    employee_id=emp_code,
                     full_name=emp_spec['full_name'],
                     email=emp_spec['email'],
                     phone=emp_spec['phone'],

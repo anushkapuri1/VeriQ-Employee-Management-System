@@ -4,6 +4,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.models.data_quality import DataQualityIssue, QualityTarget
 from app.services.quality_service import calculate_quality_scores, run_quality_scan
+from app.services.audit_service import log_event
 
 quality_bp = Blueprint('quality', __name__)
 
@@ -26,20 +27,39 @@ def trigger_scan():
 @quality_bp.route('/issues', methods=['GET'])
 @login_required
 def get_issues():
+    # If no issues are currently recorded, perform initial scan of SQLite records
+    if DataQualityIssue.query.count() == 0:
+        run_quality_scan()
+
     status = request.args.get('status', '').strip()
     category = request.args.get('category', '').strip()
     severity = request.args.get('severity', '').strip()
 
     query = DataQualityIssue.query
     if status:
-        query = query.filter_by(status=status)
+        if status.lower() in ['pending review', 'pending', 'open']:
+            query = query.filter(DataQualityIssue.status.in_(['Pending Review', 'Open']))
+        else:
+            query = query.filter(DataQualityIssue.status.ilike(status))
     if category:
-        query = query.filter_by(category=category)
+        query = query.filter(DataQualityIssue.category.ilike(f'%{category}%'))
     if severity:
-        query = query.filter_by(severity=severity)
+        query = query.filter(DataQualityIssue.severity.ilike(severity))
 
     issues = query.order_by(DataQualityIssue.created_at.desc()).all()
-    return jsonify({'issues': [issue.to_dict() for issue in issues]})
+
+    # Precalculate counts for tabs/filters
+    counts = {
+        'all': DataQualityIssue.query.count(),
+        'pending_review': DataQualityIssue.query.filter(DataQualityIssue.status.in_(['Pending Review', 'Open'])).count(),
+        'reviewed': DataQualityIssue.query.filter(DataQualityIssue.status == 'Reviewed').count(),
+        'resolved': DataQualityIssue.query.filter(DataQualityIssue.status == 'Resolved').count()
+    }
+
+    return jsonify({
+        'issues': [issue.to_dict() for issue in issues],
+        'counts': counts
+    })
 
 @quality_bp.route('/issues/<int:issue_id>/resolve', methods=['PUT'])
 @login_required
@@ -49,23 +69,37 @@ def resolve_issue(issue_id):
         return jsonify({'error': 'Quality issue not found'}), 404
 
     data = request.get_json() or {}
-    new_status = data.get('status', 'Resolved')
-    valid_statuses = ['Open', 'Reviewed', 'Resolved']
-    if new_status not in valid_statuses:
+    raw_status = data.get('status', 'Resolved')
+    normalized_status = 'Pending Review' if raw_status in ['Open', 'Pending Review'] else raw_status
+
+    valid_statuses = ['Pending Review', 'Reviewed', 'Resolved', 'Open']
+    if raw_status not in valid_statuses:
         return jsonify({'error': f"Status must be one of {valid_statuses}"}), 422
 
-    issue.status = new_status
-    if new_status in ['Reviewed', 'Resolved']:
+    issue.status = normalized_status
+    if normalized_status in ['Reviewed', 'Resolved']:
         issue.resolved_at = datetime.now(timezone.utc)
         issue.resolved_by_id = current_user.id if hasattr(current_user, 'id') else None
     else:
         issue.resolved_at = None
         issue.resolved_by_id = None
 
+    # Track in audit trail for TQM compliance
+    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.demo'
+    user_id = current_user.id if hasattr(current_user, 'id') else None
+    log_event(
+        user_email=user_email,
+        user_id=user_id,
+        action='UPDATE',
+        entity_type='DataQualityIssue',
+        entity_id=str(issue.id),
+        description=f"Marked quality defect #{issue.id} ({issue.category}) on employee #{issue.employee_id} as '{normalized_status}'"
+    )
+
     db.session.commit()
     return jsonify({
         'issue': issue.to_dict(),
-        'message': f"Issue marked as {new_status}"
+        'message': f"Defect status updated to '{issue.to_dict()['status']}'"
     })
 
 @quality_bp.route('/trends', methods=['GET'])
