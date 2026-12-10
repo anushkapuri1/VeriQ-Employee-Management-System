@@ -15,8 +15,8 @@ def employees_to_csv(employees: list) -> str:
     output = io.StringIO()
     writer = csv.writer(output, quoting=csv.QUOTE_ALL)
     headers = [
-        'Employee ID', 'Full Name', 'Email', 'Phone', 'Department',
-        'Designation', 'Joining Date', 'Salary', 'Status'
+        'Employee ID', 'Full Name', 'Email', 'Phone', 'Country', 'Department',
+        'Designation', 'Joining Date', 'Salary', 'Currency', 'Salary Period', 'Status'
     ]
     writer.writerow(headers)
     for emp in employees:
@@ -25,10 +25,13 @@ def employees_to_csv(employees: list) -> str:
             sanitize_csv_value(emp.get('full_name', '')),
             sanitize_csv_value(emp.get('email', '')),
             sanitize_csv_value(emp.get('phone', '')),
+            sanitize_csv_value(emp.get('country', 'India')),
             sanitize_csv_value(emp.get('department_name', '')),
             sanitize_csv_value(emp.get('designation', '')),
             sanitize_csv_value(emp.get('joining_date', '')),
             sanitize_csv_value(emp.get('salary', '')),
+            sanitize_csv_value(emp.get('salary_currency', 'INR')),
+            sanitize_csv_value(emp.get('salary_period', 'Annual')),
             sanitize_csv_value(emp.get('status', 'Active')),
         ])
     return output.getvalue()
@@ -44,10 +47,15 @@ def parse_csv_employees(file_content: str) -> tuple[list, list]:
         full_name = (row.get('Full Name') or row.get('full_name') or '').strip()
         email = (row.get('Email') or row.get('email') or '').strip().lower()
         phone = (row.get('Phone') or row.get('phone') or '').strip()
+        country = (row.get('Country') or row.get('country') or 'India').strip()
         dept_name = (row.get('Department') or row.get('department_name') or '').strip()
         designation = (row.get('Designation') or row.get('designation') or '').strip()
         joining_date = (row.get('Joining Date') or row.get('joining_date') or '').strip()
         salary_str = (row.get('Salary') or row.get('salary') or '').strip()
+        currency = (row.get('Currency') or row.get('salary_currency') or 'INR').strip().upper()
+        salary_period = (row.get('Salary Period') or row.get('salary_period') or 'Annual').strip().capitalize()
+        if salary_period not in ('Annual', 'Monthly'):
+            salary_period = 'Annual'
         status = (row.get('Status') or row.get('status') or 'Active').strip()
 
         if not full_name:
@@ -63,10 +71,13 @@ def parse_csv_employees(file_content: str) -> tuple[list, list]:
             'full_name': full_name,
             'email': email,
             'phone': phone,
+            'country': country,
             'department_name': dept_name,
             'designation': designation,
             'joining_date': joining_date,
             'salary': salary_str,
+            'salary_currency': currency,
+            'salary_period': salary_period,
             'status': status
         }
 

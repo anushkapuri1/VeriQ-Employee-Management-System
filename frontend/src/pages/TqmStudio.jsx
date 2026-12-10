@@ -12,6 +12,7 @@ import {
   Edit3,
   Filter,
   Sparkles,
+  Search,
   BarChart3,
   ListTodo,
   Info,
@@ -67,6 +68,7 @@ export default function TqmStudio() {
   
   // Filter & Modals
   const [initStatusFilter, setInitStatusFilter] = useState('');
+  const [initSearch, setInitSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -118,7 +120,10 @@ export default function TqmStudio() {
         tqmAPI.getPdca(),
         tqmAPI.getFishbone(),
         tqmAPI.getPareto(),
-        tqmAPI.getInitiatives({ status: initStatusFilter || undefined })
+        tqmAPI.getInitiatives({
+          status: initStatusFilter || undefined,
+          search: initSearch || undefined,
+        })
       ]);
 
       setOverview(ovRes.data);
@@ -138,7 +143,7 @@ export default function TqmStudio() {
     } finally {
       setLoading(false);
     }
-  }, [initStatusFilter, toast]);
+  }, [initStatusFilter, initSearch]);
 
   useEffect(() => {
     loadAllTqmData();
@@ -285,6 +290,21 @@ export default function TqmStudio() {
     return (
       <div className="space-y-6">
         <Skeleton variant="card" count={4} />
+      </div>
+    );
+  }
+
+  if (error && !overview) {
+    return (
+      <div className="p-8 text-center bg-white dark:bg-charcoal-800 rounded-2xl border border-canvas-border dark:border-charcoal-700 shadow-card max-w-xl mx-auto my-12 space-y-4">
+        <div className="w-12 h-12 rounded-xl bg-coral/10 text-coral flex items-center justify-center mx-auto">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <h3 className="font-display font-bold text-lg text-charcoal-900 dark:text-ivory">Unable to load TQM analytics</h3>
+        <p className="text-sm text-muted">{error}</p>
+        <Button variant="primary" onClick={() => loadAllTqmData(true)} icon={RefreshCw}>
+          Retry Connection
+        </Button>
       </div>
     );
   }
@@ -1001,6 +1021,28 @@ export default function TqmStudio() {
                       {f.label}
                     </button>
                   ))}
+                </div>
+
+                {/* Real-time Initiatives Search with Clear Button */}
+                <div className="relative min-w-[200px]">
+                  <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-muted pointer-events-none" />
+                  <input
+                    type="text"
+                    value={initSearch}
+                    onChange={(e) => setInitSearch(e.target.value)}
+                    placeholder="Search initiatives, causes..."
+                    className="w-full text-xs pl-8 pr-7 py-1.5 rounded-lg border border-canvas-border dark:border-charcoal-700 bg-white dark:bg-charcoal-900 text-charcoal-900 dark:text-ivory focus:outline-none focus:ring-1 focus:ring-lime font-sans"
+                  />
+                  {initSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setInitSearch('')}
+                      className="absolute right-2 top-2 text-muted hover:text-charcoal-900 dark:hover:text-ivory"
+                      aria-label="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 <Button

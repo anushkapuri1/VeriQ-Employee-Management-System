@@ -1,634 +1,524 @@
 from datetime import datetime, timezone, date
+from decimal import Decimal
 from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
-from sqlalchemy import func
-from app import db
-from app.models.data_quality import DataQualityIssue, QualityTarget, ValidationEvent
-from app.models.tqm import TqmInitiative, FishboneCause
-from app.services.quality_service import calculate_quality_scores
-from app.services.audit_service import log_event
-from app.utils.auth_decorators import roles_required
+from flask_login import current_user
+from app.models.base import db
+from app.models.enums import PdcaPhase
+from app.models.tqm import (
+    PdcaCycle, FishboneAnalysis, FishboneCause, ParetoAnalysisSnapshot,
+    ImprovementInitiative, ImprovementAction
+)
+from app.models.defect import DataDefect
+from app.services.audit_service import AuditService
+from app.utils.decorators import auth_required, hr_manager_required
 
-tqm_bp = Blueprint('tqm', __name__)
+tqm_bp = Blueprint('tqm', __name__, url_prefix='/api/tqm')
 
-DEFAULT_INITIATIVES = [
-    {
-        'title': 'Strict Client-Side Field Validation Masking',
-        'problem_statement': 'Employees entered contact numbers with arbitrary formats (parentheses, spaces, missing digits), creating 82% of phone syntax defects.',
-        'root_cause': 'Absence of client-side formatting masks and length constraints on the employee registration form.',
-        'proposed_action': 'Implement strict 7-15 digit input masking with instant client-side RFC telecommunication feedback.',
-        'responsible_person': 'Elena Rostova (Lead Auditor)',
-        'target_date': date(2026, 4, 15),
-        'status': 'Completed',
-        'expected_outcome': 'Eliminate phone format errors prior to server payload submission.',
-        'actual_outcome': 'Reduced telecommunication syntax defects to zero on new employee admissions.',
-        'category': 'Prevention',
-        'pdca_phase': 'Do'
-    },
-    {
-        'title': 'Automated RFC-5322 Email Pattern Verification',
-        'problem_statement': 'Legacy spreadsheets introduced typo-prone email addresses lacking valid domains or top-level extensions.',
-        'root_cause': 'Legacy import parser accepted raw string values without regex verification.',
-        'proposed_action': 'Deploy pre-commit RFC-5322 regex validation gate with unique domain verification across SQLite records.',
-        'responsible_person': 'Dr. Marcus Vance (Systems Architect)',
-        'target_date': date(2026, 6, 1),
-        'status': 'Completed',
-        'expected_outcome': 'Block non-standard and duplicate email entries at both frontend and backend layers.',
-        'actual_outcome': 'Email validity score elevated to 100% across all newly registered staff.',
-        'category': 'Quality Control',
-        'pdca_phase': 'Check'
-    },
-    {
-        'title': 'Real-Time Duplicate Identifier & Email Interceptor',
-        'problem_statement': 'Duplicate employee identifiers and shared email addresses generated conflicting audit logs and skewed department statistics.',
-        'root_cause': 'Concurrent employee creation sessions without pre-flight uniqueness checks.',
-        'proposed_action': 'Add instant debounce uniqueness queries checking existing SQLite employee identifiers and email records.',
-        'responsible_person': 'Amara Okonjo (People Ops)',
-        'target_date': date(2026, 8, 20),
-        'status': 'Completed',
-        'expected_outcome': 'Immediate in-form warning if an identifier or email is already registered in SQLite.',
-        'actual_outcome': '100% uniqueness preserved on employee identifiers and emails.',
-        'category': 'Standardization',
-        'pdca_phase': 'Act'
-    },
-    {
-        'title': 'Legacy Contact Number Remediation Campaign',
-        'problem_statement': 'Historical records in the database contain abbreviated 5-digit phone numbers from internal PBX systems.',
-        'root_cause': 'Migration from internal PBX extension directory without converting to standard telephone format.',
-        'proposed_action': 'Triage and update affected employee records directly in the Employee Directory to supply verified phone numbers.',
-        'responsible_person': 'Mateo Hernandez (Support Ops)',
-        'target_date': date(2026, 11, 30),
-        'status': 'In Progress',
-        'expected_outcome': 'Resolve all open Invalid Phone defects flagged in Data Quality Center.',
-        'actual_outcome': 'Remediation underway; 3 of 5 legacy records updated and verified.',
-        'category': 'Remediation',
-        'pdca_phase': 'Plan'
-    },
-    {
-        'title': 'Department Organizational Code Normalization Sweep',
-        'problem_statement': 'Deactivated and unlinked department IDs cause consistency violations for archived employee records.',
-        'root_cause': 'Department reorganizations without foreign key reassignment routines.',
-        'proposed_action': 'Establish cascade reassignment protocol for decommissioned departments.',
-        'responsible_person': 'David O\'Connor (Controller)',
-        'target_date': date(2026, 12, 15),
-        'status': 'Proposed',
-        'expected_outcome': 'Maintain 100% department relational consistency across the SQLite database.',
-        'actual_outcome': 'Awaiting executive approval for cross-department reallocation.',
-        'category': 'Governance',
-        'pdca_phase': 'Plan'
-    }
-]
+# =====================================================================
+# A. PDCA CYCLES
+# =====================================================================
 
-DEFAULT_FISHBONE_CAUSES = [
-    ('People', 'Fatigue during repetitive bulk workforce data entry'),
-    ('People', 'Lack of formal workforce data governance training and style guide'),
-    ('Process', 'Absence of mandatory pre-commit verification gates on legacy workflows'),
-    ('Process', 'Undefined format standards for legacy spreadsheet imports'),
-    ('Technology', 'Permissive column constraints in historical database tables'),
-    ('Technology', 'No client-side real-time regex matching feedback in older portals'),
-    ('Data Entry', 'Copy-pasting text from external resumes containing invisible characters'),
-    ('Data Entry', 'Accidental whitespace and special characters in telephone and ID fields'),
-    ('Policies', 'Unclear departmental ownership of transferred employee records'),
-    ('Policies', 'Absence of periodic data quality audit SLAs and remediation thresholds'),
-    ('Measurement', 'Quality metrics were not computed in real-time during data entry'),
-    ('Measurement', 'Lack of automated Pareto 80/20 root cause tracking across departments')
-]
+@tqm_bp.route('/pdca', methods=['GET'])
+@auth_required
+def get_pdca_cycles():
+    """Lists PDCA cycles for the company."""
+    company_id = current_user.primary_company_id
+    cycles = PdcaCycle.query.filter_by(company_id=company_id).order_by(PdcaCycle.id.desc()).all()
+    cycle_list = [c.to_dict() for c in cycles]
+    return jsonify({
+        'cycles': cycle_list,
+        'stages': cycle_list
+    }), 200
 
-def ensure_tqm_tables():
-    """Ensure TQM tables exist in SQLite database."""
-    db.create_all()
 
-@tqm_bp.route('/overview', methods=['GET'])
-@login_required
-def quality_overview():
-    """High-level quality improvement summary metrics backed by real database records."""
-    ensure_tqm_tables()
-    scores = calculate_quality_scores()
+@tqm_bp.route('/pdca', methods=['POST'])
+@hr_manager_required
+def create_pdca_cycle():
+    """Creates a new PDCA cycle."""
+    data = request.get_json() or {}
+    company_id = current_user.primary_company_id
 
-    open_defects = DataQualityIssue.query.filter(
-        DataQualityIssue.status.in_(['Pending Review', 'Open'])
-    ).count()
-    reviewed_defects = DataQualityIssue.query.filter_by(status='Reviewed').count()
-    resolved_defects = DataQualityIssue.query.filter_by(status='Resolved').count()
-    total_defects = DataQualityIssue.query.count()
+    title = (data.get('title') or '').strip()
+    problem = (data.get('problem_statement') or '').strip()
+    plan_details = (data.get('plan_details') or '').strip()
+    baseline = data.get('baseline_metric', 0)
+    target = data.get('target_metric', 100)
+    start_date_str = data.get('start_date')
+    due_date_str = data.get('due_date')
 
-    val_total = ValidationEvent.query.count()
-    val_passed = ValidationEvent.query.filter_by(result='pass').count()
-    val_rate = round((val_passed / val_total) * 100, 1) if val_total > 0 else None
+    if not title or not problem or not start_date_str or not due_date_str:
+        return jsonify({'error': 'Title, problem statement, start date, and due date are required.'}), 400
 
-    initiatives_count = TqmInitiative.query.count()
+    try:
+        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Dates must be in YYYY-MM-DD format.'}), 400
+
+    cycle = PdcaCycle(
+        company_id=company_id,
+        title=title,
+        problem_statement=problem,
+        plan_details=plan_details or None,
+        baseline_metric=Decimal(str(baseline)),
+        target_metric=Decimal(str(target)),
+        current_metric=Decimal(str(baseline)),
+        status=PdcaPhase.PLAN.value,
+        owner_id=current_user.id,
+        start_date=start_date,
+        due_date=due_date
+    )
+    db.session.add(cycle)
+    db.session.commit()
+
+    AuditService.log_event(
+        action="PDCA_CYCLE_CREATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="pdca_cycle",
+        entity_id=cycle.id,
+        details={'title': title}
+    )
+
+    return jsonify({'message': f"PDCA cycle '{title}' created.", 'cycle': cycle.to_dict()}), 201
+
+
+@tqm_bp.route('/pdca/<int:cycle_id>', methods=['PUT', 'PATCH'])
+@hr_manager_required
+def update_pdca_cycle(cycle_id: int):
+    """Updates a PDCA cycle phase, content, or metrics."""
+    company_id = current_user.primary_company_id
+    cycle = PdcaCycle.query.filter_by(id=cycle_id, company_id=company_id).first()
+    if not cycle:
+        return jsonify({'error': 'PDCA cycle not found.'}), 404
+
+    data = request.get_json() or {}
+    if 'title' in data: cycle.title = data['title']
+    if 'problem_statement' in data: cycle.problem_statement = data['problem_statement']
+    if 'plan_details' in data: cycle.plan_details = data['plan_details']
+    if 'do_details' in data: cycle.do_details = data['do_details']
+    if 'check_results' in data: cycle.check_results = data['check_results']
+    if 'act_action' in data: cycle.act_action = data['act_action']
+    if 'current_metric' in data: cycle.current_metric = Decimal(str(data['current_metric']))
+    if 'target_metric' in data: cycle.target_metric = Decimal(str(data['target_metric']))
+    if 'status' in data and data['status'] in [p.value for p in PdcaPhase]:
+        cycle.status = data['status']
+
+    cycle.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    return jsonify({'message': 'PDCA cycle updated.', 'cycle': cycle.to_dict()}), 200
+
+
+# =====================================================================
+# B. FISHBONE ANALYSIS (ISHIKAWA 6Ms)
+# =====================================================================
+
+@tqm_bp.route('/fishbone', methods=['GET'])
+@auth_required
+def get_fishbone_analyses():
+    """Lists company Fishbone cause-and-effect diagrams."""
+    company_id = current_user.primary_company_id
+    analyses = FishboneAnalysis.query.filter_by(company_id=company_id).order_by(FishboneAnalysis.id.desc()).all()
+    if not analyses:
+        analysis = FishboneAnalysis(
+            company_id=company_id,
+            title="Workforce Data Accuracy Fishbone (Ishikawa)",
+            problem_statement="Root-cause investigation of data accuracy defects across 6 dimensions.",
+            created_by_id=current_user.id
+        )
+        db.session.add(analysis)
+        db.session.commit()
+        analyses = [analysis]
+
+    latest = analyses[0]
+    total_causes = latest.causes.count()
 
     return jsonify({
-        'overall_score': scores.get('overall', 0),
-        'overall': scores.get('overall', 0),
-        'completeness': scores.get('completeness', 0),
-        'validity': scores.get('validity', 0),
-        'uniqueness': scores.get('uniqueness', 0),
-        'consistency': scores.get('consistency', 0),
-        'total_records': scores.get('total_records', 0),
-        'open_defects': open_defects,
-        'reviewed_defects': reviewed_defects,
-        'resolved_defects': resolved_defects,
+        'analysis_id': latest.id,
+        'title': latest.title,
+        'problem_statement': latest.problem_statement,
+        'conclusion': latest.problem_statement,
+        'total_causes': total_causes,
+        'categories': latest.grouped_causes,
+        'grouped_causes': latest.grouped_causes,
+        'analyses': [a.to_dict() for a in analyses],
+        'diagrams': [a.to_dict() for a in analyses],
+        'available_defects': [d.to_dict() for d in DataDefect.query.filter_by(company_id=company_id).limit(20).all()]
+    }), 200
+
+
+@tqm_bp.route('/fishbone', methods=['POST'])
+@hr_manager_required
+def create_fishbone_analysis():
+    """Creates a new Fishbone analysis diagram."""
+    data = request.get_json() or {}
+    company_id = current_user.primary_company_id
+
+    title = (data.get('title') or '').strip()
+    problem = (data.get('problem_statement') or '').strip()
+
+    if not title or not problem:
+        return jsonify({'error': 'Title and problem statement are required.'}), 400
+
+    analysis = FishboneAnalysis(
+        company_id=company_id,
+        title=title,
+        problem_statement=problem,
+        created_by_id=current_user.id
+    )
+    db.session.add(analysis)
+    db.session.commit()
+
+    return jsonify({'message': f"Fishbone analysis '{title}' created.", 'analysis': analysis.to_dict()}), 201
+
+
+@tqm_bp.route('/fishbone/<int:analysis_id>/causes', methods=['POST'])
+@hr_manager_required
+def add_fishbone_cause(analysis_id: int):
+    """Adds a root cause under one of the 6 categories: People, Process, Technology, Data Entry, Policies, Environment."""
+    company_id = current_user.primary_company_id
+    analysis = FishboneAnalysis.query.filter_by(id=analysis_id, company_id=company_id).first()
+    if not analysis:
+        # Fallback to the latest company analysis
+        analysis = FishboneAnalysis.query.filter_by(company_id=company_id).order_by(FishboneAnalysis.id.desc()).first()
+    if not analysis:
+        analysis = FishboneAnalysis(
+            company_id=company_id,
+            title="Workforce Data Accuracy Fishbone (Ishikawa)",
+            problem_statement="Root-cause investigation of data accuracy defects across 6 dimensions.",
+            created_by_id=current_user.id
+        )
+        db.session.add(analysis)
+        db.session.commit()
+
+    data = request.get_json() or {}
+    category = (data.get('category') or 'People').strip()
+    description = (data.get('cause_description') or data.get('cause') or '').strip()
+    sub_causes = data.get('sub_causes', [])
+
+    valid_categories = ['People', 'Process', 'Technology', 'Data Entry', 'Policies', 'Environment']
+    if category not in valid_categories:
+        category = 'People'
+
+    if not description:
+        return jsonify({'error': 'Cause description cannot be empty.'}), 400
+
+    cause = FishboneCause(
+        fishbone_analysis_id=analysis.id,
+        category=category,
+        cause_description=description,
+        sub_causes_json=sub_causes
+    )
+    db.session.add(cause)
+    db.session.commit()
+
+    return jsonify({'message': 'Cause added.', 'cause': cause.to_dict(), 'analysis': analysis.to_dict()}), 201
+
+
+@tqm_bp.route('/fishbone/causes/<int:cause_id>', methods=['DELETE'])
+@hr_manager_required
+def delete_fishbone_cause(cause_id: int):
+    """Deletes an identified cause from a fishbone diagram."""
+    cause = FishboneCause.query.get(cause_id)
+    if not cause or cause.analysis.company_id != current_user.primary_company_id:
+        return jsonify({'error': 'Cause not found.'}), 404
+
+    analysis = cause.analysis
+    db.session.delete(cause)
+    db.session.commit()
+
+    return jsonify({'message': 'Cause deleted.', 'analysis': analysis.to_dict()}), 200
+
+
+@tqm_bp.route('/fishbone/conclusion', methods=['POST', 'PUT'])
+@hr_manager_required
+def update_conclusion():
+    """Updates the overarching root cause conclusion."""
+    data = request.get_json() or {}
+    text = (data.get('conclusion') or '').strip()
+    company_id = current_user.primary_company_id
+    latest = FishboneAnalysis.query.filter_by(company_id=company_id).order_by(FishboneAnalysis.id.desc()).first()
+    if latest:
+        latest.problem_statement = text
+        db.session.commit()
+    return jsonify({'message': 'Root cause conclusion saved.', 'conclusion': text}), 200
+
+
+@tqm_bp.route('/overview', methods=['GET'])
+@auth_required
+def get_tqm_overview():
+    """Returns company-level TQM telemetry overview."""
+    company_id = current_user.primary_company_id
+    total_defects = DataDefect.query.filter_by(company_id=company_id).count()
+    active_pdca = PdcaCycle.query.filter_by(company_id=company_id).count()
+    initiatives = ImprovementInitiative.query.filter_by(company_id=company_id).count()
+
+    fishbone = FishboneAnalysis.query.filter_by(company_id=company_id).order_by(FishboneAnalysis.id.desc()).first()
+    total_causes = fishbone.causes.count() if fishbone else 0
+
+    summary_data = {
         'total_defects': total_defects,
-        'validation_pass_rate': val_rate,
-        'validation_events_total': val_total,
-        'active_initiatives': initiatives_count
-    })
+        'active_pdca_cycles': active_pdca,
+        'improvement_initiatives': initiatives,
+        'fishbone_causes': total_causes,
+    }
+
+    return jsonify({
+        'summary': summary_data,
+        'overview': summary_data,
+        'total_defects': total_defects,
+        'active_pdca_cycles': active_pdca,
+        'improvement_initiatives': initiatives,
+        'fishbone_causes': total_causes,
+    }), 200
+
+
+# =====================================================================
+# C. PARETO ANALYSIS (ACTUAL DEFECT DATA ONLY)
+# =====================================================================
 
 @tqm_bp.route('/pareto', methods=['GET'])
-@login_required
-def pareto_data():
-    """Calculate Pareto 80/20 distribution from actual SQLite defect records."""
-    ensure_tqm_tables()
-    db_counts = db.session.query(
-        DataQualityIssue.category,
-        func.count(DataQualityIssue.id).label('frequency')
-    ).group_by(DataQualityIssue.category)\
-     .order_by(func.count(DataQualityIssue.id).desc()).all()
-
-    total_defects = sum(row[1] for row in db_counts)
+@auth_required
+def get_pareto_analysis():
+    """
+    Computes Pareto distribution (80/20 rule) from ACTUAL PostgreSQL data defects.
+    Calculates frequency, percentage contribution, and cumulative percentage.
+    Never invents or fabricates defect counts!
+    """
+    company_id = current_user.primary_company_id
+    
+    # Query actual defects for company
+    defects = DataDefect.query.filter_by(company_id=company_id).all()
+    total_defects = len(defects)
 
     if total_defects == 0:
         return jsonify({
-            'pareto': [],
             'total_defects': 0,
-            'vital_few_threshold': 80.0,
-            'vital_few_categories': []
-        })
+            'categories': [],
+            'pareto': [],
+            'pareto_data': [],
+            'vital_few_categories': [],
+            'message': 'No defect data available yet for Pareto analysis. Run Data Validation to detect issues.'
+        }), 200
 
-    cumulative_sum = 0
-    pareto_chart = []
-    vital_few_categories = []
+    # Count by defect category
+    counts = {}
+    for d in defects:
+        cat = d.defect_category or 'Uncategorized'
+        counts[cat] = counts.get(cat, 0) + 1
 
-    for row in db_counts:
-        cat_name = row[0]
-        freq = row[1]
-        pct = round((freq / total_defects) * 100, 1)
-        cumulative_sum += freq
-        cum_pct = round((cumulative_sum / total_defects) * 100, 1)
+    # Sort descending by count
+    sorted_cats = sorted(counts.items(), key=lambda x: x[1], reverse=True)
 
-        is_vital = cum_pct <= 80.0 or (len(vital_few_categories) == 0 and cum_pct > 80.0)
-        if is_vital:
-            vital_few_categories.append(cat_name)
-
-        pareto_chart.append({
+    pareto_data = []
+    cumulative_count = 0
+    for cat_name, count in sorted_cats:
+        cumulative_count += count
+        pct = round((count / total_defects) * 100.0, 2)
+        cum_pct = round((cumulative_count / total_defects) * 100.0, 2)
+        pareto_data.append({
             'category': cat_name,
-            'count': freq,
+            'count': count,
             'percentage': pct,
-            'cumulative_pct': cum_pct,
-            'is_vital_few': is_vital
+            'cumulative_percentage': cum_pct,
+            'is_vital_few': cum_pct <= 80.0 or (len(pareto_data) == 0 and pct > 0)
         })
 
+    vital_few = [p['category'] for p in pareto_data if p['is_vital_few']]
+
     return jsonify({
-        'pareto': pareto_chart,
         'total_defects': total_defects,
-        'vital_few_threshold': 80.0,
-        'vital_few_categories': vital_few_categories
-    })
+        'categories': pareto_data,
+        'pareto': pareto_data,
+        'pareto_data': pareto_data,
+        'vital_few_categories': vital_few,
+        'vital_few_threshold': 80.0
+    }), 200
 
-@tqm_bp.route('/pdca', methods=['GET'])
-@login_required
-def pdca_stages():
-    """Structured PDCA Deming cycle linked to live SQLite quality status."""
-    ensure_tqm_tables()
-    scores = calculate_quality_scores()
-    targets = QualityTarget.query.all()
-    open_count = DataQualityIssue.query.filter(
-        DataQualityIssue.status.in_(['Pending Review', 'Open'])
-    ).count()
-    resolved_count = DataQualityIssue.query.filter_by(status='Resolved').count()
-    val_total = ValidationEvent.query.count()
-    val_passed = ValidationEvent.query.filter_by(result='pass').count()
-    pass_rate = round((val_passed / val_total) * 100, 1) if val_total > 0 else 0
 
-    return jsonify({
-        'stages': [
-            {
-                'id': 'plan',
-                'number': '01',
-                'stage': 'PLAN',
-                'name': 'Establish Quality Baselines & Targets',
-                'description': 'Define quality indicators (completeness, validity, uniqueness, consistency) and configure measurable organizational targets (≥90%).',
-                'objective': 'Establish clear quality criteria and benchmark targets for all employee records.',
-                'veri_q_implementation': f'{len(targets)} quality target thresholds configured in SQLite. Database schema enforces non-null, date, and decimal boundaries.',
-                'related_metrics': [
-                    {'label': 'Quality Targets', 'value': f'{len(targets)} Defined'},
-                    {'label': 'Target Quality Score', 'value': '90.0%'},
-                    {'label': 'Completeness Goal', 'value': '95.0%'}
-                ],
-                'next_actions': [
-                    'Review department-specific target variance in Settings.',
-                    'Calibrate validation rules against current corporate HR standards.'
-                ],
-                'status_indicator': 'Active & Configured',
-                'color': '#B9A3FF',
-                'accent': 'lavender'
-            },
-            {
-                'id': 'do',
-                'number': '02',
-                'stage': 'DO',
-                'name': 'Controlled Data Entry & Ingestion Gates',
-                'description': 'Deploy standardized input forms with real-time feedback, telephone formatting constraints, and CSV sanitization.',
-                'objective': 'Prevent invalid data from entering the workforce registry through client and server validation barriers.',
-                'veri_q_implementation': f'Employee directory with live constraint feedback and CSV import parser equipped with sanitization against dangerous spreadsheet prefixes.',
-                'related_metrics': [
-                    {'label': 'Tracked Staff Records', 'value': str(scores.get('total_records', 0))},
-                    {'label': 'Validation Gates', 'value': '6 Enforced'},
-                    {'label': 'CSV Sanitizer', 'value': 'Active'}
-                ],
-                'next_actions': [
-                    'Enforce mandatory double-check during bulk CSV imports.',
-                    'Use Validation Lab dry-runs to inspect candidate records before ingestion.'
-                ],
-                'status_indicator': 'Operating in Real-Time',
-                'color': '#58D6C5',
-                'accent': 'teal'
-            },
-            {
-                'id': 'check',
-                'number': '03',
-                'stage': 'CHECK',
-                'name': 'Continuous Verification & Defect Audits',
-                'description': 'Audit records across 4 dimensions, detect anomalies across 6 defect categories, and isolate the Vital Few via Pareto analysis.',
-                'objective': 'Measure quality compliance and continuously audit SQLite records for defect detection.',
-                'veri_q_implementation': f'Automatic 6-category defect scanner running on SQLite. Current score: {scores.get("overall", 0)}% with {open_count} open defects identified.',
-                'related_metrics': [
-                    {'label': 'Current Quality Score', 'value': f'{scores.get("overall", 0)}%'},
-                    {'label': 'Open Defects', 'value': str(open_count)},
-                    {'label': 'Validation Pass Rate', 'value': f'{pass_rate}%'}
-                ],
-                'next_actions': [
-                    'Run full quality scan in Data Quality Center.',
-                    'Triage Pareto vital few categories to maximize remediation impact.'
-                ],
-                'status_indicator': 'Auditing Database',
-                'color': '#D7FF64',
-                'accent': 'lime'
-            },
-            {
-                'id': 'act',
-                'number': '04',
-                'stage': 'ACT',
-                'name': 'Corrective Action & Process Standardization',
-                'description': 'Remediate detected anomalies, lock down defect pathways, track continuous initiatives, and log changes immutably.',
-                'objective': 'Standardize corrective processes and prevent recurring workforce data inaccuracies.',
-                'veri_q_implementation': f'Direct-to-record remediation flow with auto-resolution upon employee updates. {resolved_count} defects verified and resolved.',
-                'related_metrics': [
-                    {'label': 'Resolved Defects', 'value': str(resolved_count)},
-                    {'label': 'Audit Log Records', 'value': 'Immutable'},
-                    {'label': 'Auto-Remediation', 'value': 'Enabled'}
-                ],
-                'next_actions': [
-                    'Navigate to open defects to correct employee records.',
-                    'Log corrective action in Continuous Improvement initiatives.'
-                ],
-                'status_indicator': 'Continuous Remediation',
-                'color': '#FF735C',
-                'accent': 'coral'
-            }
-        ]
-    })
-
-@tqm_bp.route('/fishbone', methods=['GET'])
-@login_required
-def get_fishbone():
-    """Retrieve fishbone cause records categorized across 6 TQM data quality pillars."""
-    ensure_tqm_tables()
-
-    # Seed baseline causes if empty
-    if FishboneCause.query.count() == 0:
-        for cat, cause_text in DEFAULT_FISHBONE_CAUSES:
-            db.session.add(FishboneCause(category=cat, cause=cause_text))
-        db.session.commit()
-
-    causes = FishboneCause.query.order_by(FishboneCause.created_at.asc()).all()
-
-    # Group causes by category
-    categories_list = ['People', 'Process', 'Technology', 'Data Entry', 'Policies', 'Measurement']
-    categorized = {cat: [] for cat in categories_list}
-
-    conclusion = None
-    for c in causes:
-        cat = c.category if c.category in categorized else 'Process'
-        categorized[cat].append(c.to_dict())
-        if c.root_cause_conclusion:
-            conclusion = c.root_cause_conclusion
-
-    # Fetch active defects for association dropdown
-    active_defects = DataQualityIssue.query.filter(
-        DataQualityIssue.status.in_(['Pending Review', 'Open', 'Reviewed'])
-    ).all()
-
-    return jsonify({
-        'categories': categorized,
-        'total_causes': len(causes),
-        'conclusion': conclusion or 'Primary root cause: Lack of immediate inline constraint feedback during workforce data ingestion and legacy data migration.',
-        'available_defects': [
-            {
-                'id': d.id,
-                'category': d.category,
-                'employee_name': d.employee.full_name if d.employee else None,
-                'employee_id': d.employee.employee_id if d.employee else None,
-            }
-            for d in active_defects
-        ]
-    })
-
-@tqm_bp.route('/fishbone', methods=['POST'])
-@roles_required('admin', 'quality_manager')
-def add_fishbone_cause():
-    """Add a new suspected cause under a fishbone category, optionally tied to a defect."""
-    ensure_tqm_tables()
-    data = request.get_json() or {}
-    category = (data.get('category') or '').strip()
-    cause_text = (data.get('cause') or '').strip()
-    defect_id = data.get('defect_id')
-
-    if not category or not cause_text:
-        return jsonify({'error': 'Category and cause description are required'}), 422
-
-    valid_cats = ['People', 'Process', 'Technology', 'Data Entry', 'Policies', 'Measurement']
-    if category not in valid_cats:
-        return jsonify({'error': f'Category must be one of {valid_cats}'}), 422
-
-    new_cause = FishboneCause(
-        category=category,
-        cause=cause_text,
-        defect_id=int(defect_id) if defect_id else None
-    )
-    db.session.add(new_cause)
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    log_event(
-        user_email=user_email,
-        action='CREATE',
-        entity_type='FishboneCause',
-        description=f"Recorded suspected causal factor under '{category}': {cause_text[:60]}"
-    )
-    db.session.commit()
-
-    return jsonify({
-        'cause': new_cause.to_dict(),
-        'message': f"Added causal factor to '{category}'"
-    }), 201
-
-@tqm_bp.route('/fishbone/<int:cause_id>', methods=['DELETE'])
-@roles_required('admin', 'quality_manager')
-def delete_fishbone_cause(cause_id):
-    """Remove a fishbone cause."""
-    cause = db.session.get(FishboneCause, cause_id)
-    if not cause:
-        return jsonify({'error': 'Cause record not found'}), 404
-
-    db.session.delete(cause)
-    db.session.commit()
-    return jsonify({'message': 'Causal factor removed successfully'})
-
-@tqm_bp.route('/fishbone/conclusion', methods=['POST'])
-@roles_required('admin', 'quality_manager')
-def save_fishbone_conclusion():
-    """Save or update the overall root cause conclusion."""
-    ensure_tqm_tables()
-    data = request.get_json() or {}
-    conclusion_text = (data.get('conclusion') or '').strip()
-    if not conclusion_text:
-        return jsonify({'error': 'Conclusion text is required'}), 422
-
-    # Update on latest cause or create marker
-    first_cause = FishboneCause.query.first()
-    if first_cause:
-        first_cause.root_cause_conclusion = conclusion_text
-    else:
-        marker = FishboneCause(
-            category='Process',
-            cause='Baseline system analysis',
-            root_cause_conclusion=conclusion_text
-        )
-        db.session.add(marker)
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    log_event(
-        user_email=user_email,
-        action='UPDATE',
-        entity_type='FishboneConclusion',
-        description=f"Updated Root Cause Analysis conclusion: {conclusion_text[:60]}"
-    )
-    db.session.commit()
-
-    return jsonify({
-        'conclusion': conclusion_text,
-        'message': 'Root cause conclusion saved'
-    })
+# =====================================================================
+# D. CONTINUOUS IMPROVEMENT INITIATIVES
+# =====================================================================
 
 @tqm_bp.route('/initiatives', methods=['GET'])
-@login_required
-def list_initiatives():
-    """List continuous improvement initiatives with optional status or phase filters."""
-    ensure_tqm_tables()
-
-    # Seed default initiatives if table is empty
-    if TqmInitiative.query.count() == 0:
-        for item in DEFAULT_INITIATIVES:
-            db.session.add(TqmInitiative(**item))
-        db.session.commit()
-
+@auth_required
+def get_initiatives():
+    """Lists company continuous improvement initiatives with filtering and counts."""
+    company_id = current_user.primary_company_id
     status_filter = request.args.get('status', '').strip()
-    phase_filter = request.args.get('phase', '').strip()
+    search = request.args.get('search', '').strip()
 
-    query = TqmInitiative.query
+    base_query = ImprovementInitiative.query.filter_by(company_id=company_id)
+    query = base_query
     if status_filter:
-        query = query.filter(TqmInitiative.status.ilike(status_filter))
-    if phase_filter:
-        query = query.filter(TqmInitiative.pdca_phase.ilike(phase_filter))
+        query = query.filter(ImprovementInitiative.status.ilike(f"%{status_filter}%"))
+    if search:
+        query = query.filter(
+            db.or_(
+                ImprovementInitiative.title.ilike(f"%{search}%"),
+                ImprovementInitiative.description.ilike(f"%{search}%")
+            )
+        )
 
-    initiatives = query.order_by(TqmInitiative.created_at.desc()).all()
+    initiatives = query.order_by(ImprovementInitiative.id.desc()).all()
+    total = base_query.count()
 
     counts = {
-        'all': TqmInitiative.query.count(),
-        'proposed': TqmInitiative.query.filter(TqmInitiative.status.ilike('Proposed')).count(),
-        'in_progress': TqmInitiative.query.filter(TqmInitiative.status.ilike('In Progress')).count(),
-        'under_review': TqmInitiative.query.filter(TqmInitiative.status.ilike('Under Review')).count(),
-        'completed': TqmInitiative.query.filter(TqmInitiative.status.ilike('Completed')).count(),
+        'all': total,
+        'proposed': base_query.filter(ImprovementInitiative.status.ilike('%proposed%')).count(),
+        'in_progress': base_query.filter(db.or_(ImprovementInitiative.status.ilike('%progress%'), ImprovementInitiative.status.ilike('%active%'))).count(),
+        'under_review': base_query.filter(ImprovementInitiative.status.ilike('%review%')).count(),
+        'completed': base_query.filter(ImprovementInitiative.status.ilike('%completed%')).count(),
     }
 
     return jsonify({
         'initiatives': [i.to_dict() for i in initiatives],
-        'counts': counts
-    })
+        'counts': counts,
+        'total': total
+    }), 200
+
 
 @tqm_bp.route('/initiatives', methods=['POST'])
-@roles_required('admin', 'quality_manager')
+@hr_manager_required
 def create_initiative():
-    """Create a new continuous improvement initiative."""
-    ensure_tqm_tables()
+    """Creates a new continuous improvement initiative."""
     data = request.get_json() or {}
+    company_id = current_user.primary_company_id
 
     title = (data.get('title') or '').strip()
-    problem = (data.get('problem_statement') or '').strip()
-    proposed = (data.get('proposed_action') or '').strip()
+    desc = (data.get('description') or data.get('problem_statement') or data.get('proposed_action') or '').strip()
+    baseline = (data.get('baseline_value') or data.get('root_cause') or 'Baseline Metric').strip()
+    target = (data.get('target_value') or data.get('expected_outcome') or 'Target Metric').strip()
+    current_val = (data.get('current_value') or data.get('actual_outcome') or baseline).strip()
+    deadline_str = data.get('deadline') or data.get('target_date')
+    status_val = (data.get('status') or 'Proposed').strip()
 
-    if not title or not problem or not proposed:
-        return jsonify({'error': 'Title, problem statement, and proposed action are required'}), 422
+    if not title or not desc:
+        return jsonify({'error': 'Title and description are required.'}), 400
 
-    target_date = None
-    if data.get('target_date'):
+    if deadline_str:
         try:
-            target_date = date.fromisoformat(data['target_date'])
-        except (ValueError, TypeError):
-            return jsonify({'error': 'Invalid target date format (YYYY-MM-DD)'}), 422
+            deadline = datetime.strptime(deadline_str, '%Y-%m-%d').date()
+        except ValueError:
+            deadline = date.today()
+    else:
+        deadline = date.today()
 
-    valid_statuses = ['Proposed', 'In Progress', 'Under Review', 'Completed']
-    status = data.get('status', 'Proposed')
-    if status not in valid_statuses:
-        status = 'Proposed'
-
-    init = TqmInitiative(
+    init = ImprovementInitiative(
+        company_id=company_id,
         title=title,
-        problem_statement=problem,
-        root_cause=(data.get('root_cause') or '').strip() or None,
-        proposed_action=proposed,
-        responsible_person=(data.get('responsible_person') or '').strip() or None,
-        target_date=target_date,
-        status=status,
-        expected_outcome=(data.get('expected_outcome') or '').strip() or None,
-        actual_outcome=(data.get('actual_outcome') or '').strip() or None,
-        category=(data.get('category') or 'Data Accuracy').strip(),
-        pdca_phase=(data.get('pdca_phase') or 'Plan').strip()
+        description=desc,
+        baseline_value=baseline,
+        target_value=target,
+        current_value=current_val,
+        deadline=deadline,
+        status=status_val,
+        owner_id=current_user.id
     )
     db.session.add(init)
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    log_event(
-        user_email=user_email,
-        action='CREATE',
-        entity_type='TqmInitiative',
-        description=f"Created TQM Continuous Improvement initiative: {title}"
-    )
     db.session.commit()
 
-    return jsonify({
-        'initiative': init.to_dict(),
-        'message': f"Improvement initiative '{title}' registered successfully"
-    }), 201
+    AuditService.log_event(
+        action="IMPROVEMENT_INITIATIVE_CREATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="improvement_initiative",
+        entity_id=init.id,
+        details={'title': title, 'status': status_val}
+    )
 
-@tqm_bp.route('/initiatives/<int:init_id>', methods=['PUT'])
-@roles_required('admin', 'quality_manager')
-def update_initiative(init_id):
-    """Update continuous improvement initiative details."""
-    init = db.session.get(TqmInitiative, init_id)
-    if not init:
-        return jsonify({'error': 'Initiative not found'}), 404
+    return jsonify({'message': f"Initiative '{title}' created.", 'initiative': init.to_dict()}), 201
+
+
+@tqm_bp.route('/initiatives/<int:init_id>', methods=['PUT', 'PATCH'])
+@hr_manager_required
+def update_initiative(init_id: int):
+    """Updates an improvement initiative details or status."""
+    company_id = current_user.primary_company_id
+    initiative = ImprovementInitiative.query.filter_by(id=init_id, company_id=company_id).first()
+    if not initiative:
+        return jsonify({'error': 'Initiative not found.'}), 404
 
     data = request.get_json() or {}
+    if 'title' in data: initiative.title = (data['title'] or '').strip()
+    if 'problem_statement' in data: initiative.description = (data['problem_statement'] or '').strip()
+    if 'description' in data: initiative.description = (data['description'] or '').strip()
+    if 'root_cause' in data: initiative.baseline_value = (data['root_cause'] or '').strip()
+    if 'baseline_value' in data: initiative.baseline_value = (data['baseline_value'] or '').strip()
+    if 'target_value' in data: initiative.target_value = (data['target_value'] or '').strip()
+    if 'expected_outcome' in data: initiative.target_value = (data['expected_outcome'] or '').strip()
+    if 'actual_outcome' in data: initiative.current_value = (data['actual_outcome'] or '').strip()
+    if 'status' in data: initiative.status = (data['status'] or 'Proposed').strip()
 
-    if 'title' in data and data['title'].strip():
-        init.title = data['title'].strip()
-    if 'problem_statement' in data and data['problem_statement'].strip():
-        init.problem_statement = data['problem_statement'].strip()
-    if 'proposed_action' in data and data['proposed_action'].strip():
-        init.proposed_action = data['proposed_action'].strip()
-    if 'root_cause' in data:
-        init.root_cause = (data['root_cause'] or '').strip() or None
-    if 'responsible_person' in data:
-        init.responsible_person = (data['responsible_person'] or '').strip() or None
-    if 'status' in data:
-        valid_statuses = ['Proposed', 'In Progress', 'Under Review', 'Completed']
-        if data['status'] in valid_statuses:
-            init.status = data['status']
-    if 'target_date' in data:
-        if data['target_date']:
-            try:
-                init.target_date = date.fromisoformat(data['target_date'])
-            except (ValueError, TypeError):
-                pass
-        else:
-            init.target_date = None
-    if 'expected_outcome' in data:
-        init.expected_outcome = (data['expected_outcome'] or '').strip() or None
-    if 'actual_outcome' in data:
-        init.actual_outcome = (data['actual_outcome'] or '').strip() or None
-    if 'pdca_phase' in data and data['pdca_phase']:
-        init.pdca_phase = data['pdca_phase'].strip()
-    if 'category' in data and data['category']:
-        init.category = data['category'].strip()
+    target_date = data.get('deadline') or data.get('target_date')
+    if target_date:
+        try:
+            initiative.deadline = datetime.strptime(target_date, '%Y-%m-%d').date()
+        except ValueError:
+            pass
 
-    init.updated_at = datetime.now(timezone.utc)
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    log_event(
-        user_email=user_email,
-        action='UPDATE',
-        entity_type='TqmInitiative',
-        entity_id=str(init.id),
-        description=f"Updated initiative #{init.id} ({init.title}) status to '{init.status}'"
-    )
     db.session.commit()
 
-    return jsonify({
-        'initiative': init.to_dict(),
-        'message': f"Initiative '{init.title}' updated successfully"
-    })
+    return jsonify({'message': f"Initiative '{initiative.title}' updated.", 'initiative': initiative.to_dict()}), 200
+
 
 @tqm_bp.route('/initiatives/<int:init_id>', methods=['DELETE'])
-@roles_required('admin')
-def delete_initiative(init_id):
-    """Delete continuous improvement initiative."""
-    init = db.session.get(TqmInitiative, init_id)
-    if not init:
-        return jsonify({'error': 'Initiative not found'}), 404
+@hr_manager_required
+def delete_initiative(init_id: int):
+    """Deletes an improvement initiative."""
+    company_id = current_user.primary_company_id
+    initiative = ImprovementInitiative.query.filter_by(id=init_id, company_id=company_id).first()
+    if not initiative:
+        return jsonify({'error': 'Initiative not found.'}), 404
 
-    title = init.title
-    db.session.delete(init)
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    log_event(
-        user_email=user_email,
-        action='DELETE',
-        entity_type='TqmInitiative',
-        entity_id=str(init_id),
-        description=f"Deleted initiative #{init_id} ({title})"
-    )
+    title = initiative.title
+    db.session.delete(initiative)
     db.session.commit()
 
-    return jsonify({'message': f"Initiative '{title}' removed"})
+    AuditService.log_event(
+        action="IMPROVEMENT_INITIATIVE_DELETED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="improvement_initiative",
+        entity_id=init_id,
+        details={'title': title}
+    )
 
-@tqm_bp.route('/improvement', methods=['GET'])
-@login_required
-def improvement_data():
-    """Backward-compatible endpoint providing targets, summary and initiatives."""
-    ensure_tqm_tables()
-    scores = calculate_quality_scores()
-    open_count = DataQualityIssue.query.filter(
-        DataQualityIssue.status.in_(['Pending Review', 'Open'])
-    ).count()
-    reviewed_count = DataQualityIssue.query.filter_by(status='Reviewed').count()
-    resolved_count = DataQualityIssue.query.filter_by(status='Resolved').count()
+    return jsonify({'message': f"Initiative '{title}' removed."}), 200
 
-    targets = QualityTarget.query.all()
-    targets_map = {t.metric_name: float(t.target_value) for t in targets}
-    if not targets_map:
-        targets_map = {
-            'Overall Quality Score': 90.0,
-            'Completeness': 95.0,
-            'Validity': 92.0,
-            'Uniqueness': 99.0,
-            'Consistency': 95.0
-        }
 
-    # Fetch initiatives from SQLite
-    initiatives = TqmInitiative.query.order_by(TqmInitiative.created_at.desc()).all()
-    if len(initiatives) == 0:
-        for item in DEFAULT_INITIATIVES:
-            db.session.add(TqmInitiative(**item))
-        db.session.commit()
-        initiatives = TqmInitiative.query.order_by(TqmInitiative.created_at.desc()).all()
+@tqm_bp.route('/initiatives/<int:init_id>/actions', methods=['POST'])
+@hr_manager_required
+def add_initiative_action(init_id: int):
+    """Adds a planned action item to an improvement initiative."""
+    company_id = current_user.primary_company_id
+    initiative = ImprovementInitiative.query.filter_by(id=init_id, company_id=company_id).first()
+    if not initiative:
+        return jsonify({'error': 'Initiative not found.'}), 404
 
-    return jsonify({
-        'open_issues': open_count,
-        'reviewed_issues': reviewed_count,
-        'resolved_issues': resolved_count,
-        'current_scores': scores,
-        'targets': targets_map,
-        'improvements': [i.to_dict() for i in initiatives]
-    })
+    data = request.get_json() or {}
+    title = (data.get('title') or '').strip()
+    desc = (data.get('description') or '').strip()
+    due_date_str = data.get('due_date')
+
+    if not title or not due_date_str:
+        return jsonify({'error': 'Action title and due date are required.'}), 400
+
+    try:
+        due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Due date must be in YYYY-MM-DD format.'}), 400
+
+    action = ImprovementAction(
+        initiative_id=initiative.id,
+        title=title,
+        description=desc or None,
+        assigned_to_id=current_user.id,
+        status='pending',
+        due_date=due_date
+    )
+    db.session.add(action)
+    db.session.commit()
+
+    return jsonify({'message': 'Action added.', 'action': action.to_dict(), 'initiative': initiative.to_dict()}), 201

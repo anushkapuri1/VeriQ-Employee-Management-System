@@ -1,18 +1,52 @@
+from app.models.base import db
+from app.models.enums import (
+    UserRole, CompanyStatus, EmploymentStatus, InvitationStatus,
+    CorrectionStatus, PayrollStatus, PaymentStatus, DefectStatus,
+    DefectSeverity, PdcaPhase, AuditOutcome, AuditHealthStatus
+)
+from app.models.company import Company, CompanyMembership
 from app.models.user import User
 from app.models.department import Department
 from app.models.employee import Employee
-from app.models.audit_log import AuditLog
-from app.models.data_quality import DataQualityIssue, QualityTarget, ValidationEvent
-from app.models.tqm import TqmInitiative, FishboneCause
+from app.models.invitation import Invitation
+from app.models.verification import EmailVerificationToken, PasswordResetToken, PhoneVerificationRecord
+from app.models.correction_request import EmployeeCorrectionRequest
+from app.models.validation import ValidationRule, ValidationRun, ValidationResult
+from app.models.defect import DataDefect, DefectHistory
+from app.models.payroll import (
+    SalaryComponent, PayrollPeriod, PayrollEntry, PayrollAdjustment,
+    Payslip, PaymentStatusRecord
+)
+from app.models.tqm import (
+    PdcaCycle, FishboneAnalysis, FishboneCause, ParetoAnalysisSnapshot,
+    ImprovementInitiative, ImprovementAction
+)
+from app.models.audit import AuditEvent, AuditSystemHealthEvent
+from app.models.approval import ApprovalRequest, ApprovalRequestHistory, ApprovalPolicy
+from app.models.platform_activity import PlatformActivityEvent, CompanyEnrollmentHistory
+from app.models.notification import Notification
 
 __all__ = [
+    'db',
+    'UserRole', 'CompanyStatus', 'EmploymentStatus', 'InvitationStatus',
+    'CorrectionStatus', 'PayrollStatus', 'PaymentStatus', 'DefectStatus',
+    'DefectSeverity', 'PdcaPhase', 'AuditOutcome', 'AuditHealthStatus',
+    'ApprovalStatus', 'ApprovalCategory',
+    'Company', 'CompanyMembership',
     'User',
     'Department',
     'Employee',
-    'AuditLog',
-    'DataQualityIssue',
-    'QualityTarget',
-    'ValidationEvent',
-    'TqmInitiative',
-    'FishboneCause'
+    'Invitation',
+    'EmailVerificationToken', 'PasswordResetToken', 'PhoneVerificationRecord',
+    'EmployeeCorrectionRequest',
+    'ApprovalRequest', 'ApprovalRequestHistory', 'ApprovalPolicy',
+    'PlatformActivityEvent', 'CompanyEnrollmentHistory',
+    'ValidationRule', 'ValidationRun', 'ValidationResult',
+    'DataDefect', 'DefectHistory',
+    'SalaryComponent', 'PayrollPeriod', 'PayrollEntry', 'PayrollAdjustment',
+    'Payslip', 'PaymentStatusRecord',
+    'PdcaCycle', 'FishboneAnalysis', 'FishboneCause', 'ParetoAnalysisSnapshot',
+    'ImprovementInitiative', 'ImprovementAction',
+    'AuditEvent', 'AuditSystemHealthEvent',
+    'Notification'
 ]

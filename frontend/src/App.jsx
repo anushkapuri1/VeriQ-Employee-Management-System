@@ -5,16 +5,34 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import AppLayout from './layouts/AppLayout';
 import Login from './pages/Login';
-import Register from './pages/Register';
+import RegisterSelection from './pages/RegisterSelection';
+import RegisterCompany from './pages/RegisterCompany';
+import RegisterHR from './pages/RegisterHR';
+import RegisterEmployee from './pages/RegisterEmployee';
+import RegisterAnalyst from './pages/RegisterAnalyst';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
 import Employees from './pages/Employees';
+import Departments from './pages/Departments';
 import DataQuality from './pages/DataQuality';
 import ValidationLab from './pages/ValidationLab';
 import TqmStudio from './pages/TqmStudio';
 import AuditTrail from './pages/AuditTrail';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
-import Skeleton from './components/ui/Skeleton';
+import EmployeeDashboard from './pages/employee/EmployeeDashboard';
+import EmployeeProfile from './pages/employee/EmployeeProfile';
+import EmployeeDataQuality from './pages/employee/EmployeeDataQuality';
+import CorrectionRequests from './pages/employee/CorrectionRequests';
+import CorrectionRequestsReview from './pages/hr/CorrectionRequestsReview';
+import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
+import UserManagement from './pages/admin/UserManagement';
+import AcceptInvitation from './pages/AcceptInvitation';
+import VerifyEmail from './pages/VerifyEmail';
+import Payroll from './pages/Payroll';
+import MyPayslips from './pages/employee/MyPayslips';
+import ApprovalCenter from './pages/ApprovalCenter';
 
 // Route guard requiring authenticated user
 function ProtectedRoute({ children }) {
@@ -58,6 +76,18 @@ function PublicRoute({ children }) {
   return children;
 }
 
+// Dynamic Home Page Switcher based on authenticated Role
+function RoleAwareHome() {
+  const { isSuperAdmin, isEmployee } = useAuth();
+  if (isSuperAdmin) {
+    return <SuperAdminDashboard />;
+  }
+  if (isEmployee) {
+    return <EmployeeDashboard />;
+  }
+  return <Dashboard />;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -75,13 +105,72 @@ export default function App() {
                 }
               />
               <Route
-                path="/register"
+                path="/forgot-password"
                 element={
                   <PublicRoute>
-                    <Register />
+                    <ForgotPassword />
                   </PublicRoute>
                 }
               />
+              <Route
+                path="/reset-password"
+                element={
+                  <PublicRoute>
+                    <ResetPassword />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/reset-password/:token"
+                element={
+                  <PublicRoute>
+                    <ResetPassword />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/register"
+                element={
+                  <PublicRoute>
+                    <RegisterSelection />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/register/company"
+                element={
+                  <PublicRoute>
+                    <RegisterCompany />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/register/hr-manager"
+                element={
+                  <PublicRoute>
+                    <RegisterHR />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/register/employee"
+                element={
+                  <PublicRoute>
+                    <RegisterEmployee />
+                  </PublicRoute>
+                }
+              />
+              <Route
+                path="/register/data-quality-analyst"
+                element={
+                  <PublicRoute>
+                    <RegisterAnalyst />
+                  </PublicRoute>
+                }
+              />
+              <Route path="/invitation/:token" element={<AcceptInvitation />} />
+              <Route path="/accept-invitation" element={<AcceptInvitation />} />
+              <Route path="/verify-email" element={<VerifyEmail />} />
 
               {/* Protected Application Routes */}
               <Route
@@ -92,14 +181,44 @@ export default function App() {
                   </ProtectedRoute>
                 }
               >
-                <Route index element={<Dashboard />} />
+                {/* Role-Aware Index Dashboard */}
+                <Route index element={<RoleAwareHome />} />
+
+                {/* Employee Self-Service Routes */}
+                <Route path="my-profile" element={<EmployeeProfile />} />
+                <Route path="my-quality" element={<EmployeeDataQuality />} />
+                <Route path="my-requests" element={<CorrectionRequests />} />
+                <Route path="my-corrections" element={<CorrectionRequests />} />
+                <Route path="my-payslips" element={<MyPayslips />} />
+
+                {/* HR & Management Routes */}
+                <Route path="departments" element={<Departments />} />
+                <Route path="corrections" element={<CorrectionRequestsReview />} />
+                <Route path="approvals" element={<ApprovalCenter />} />
+                <Route path="users" element={<UserManagement />} />
+                <Route path="invitations" element={<UserManagement />} />
                 <Route path="employees" element={<Employees />} />
+                <Route path="payroll" element={<Payroll />} />
+
+                {/* Quality & Validation Engineering */}
+                <Route path="analytics" element={<DataQuality />} />
                 <Route path="quality" element={<DataQuality />} />
+                <Route path="defects" element={<DataQuality />} />
                 <Route path="validation-lab" element={<ValidationLab />} />
                 <Route path="tqm" element={<TqmStudio />} />
+
+                {/* Corporate Governance & Analytics */}
                 <Route path="audit" element={<AuditTrail />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="settings" element={<Settings />} />
+
+                {/* Super Admin Platform Routes */}
+                <Route path="super-admin" element={<SuperAdminDashboard />} />
+                <Route path="super-admin/companies" element={<SuperAdminDashboard />} />
+                <Route path="super-admin/pending" element={<SuperAdminDashboard />} />
+                <Route path="super-admin/activity" element={<SuperAdminDashboard />} />
+                <Route path="super-admin/health" element={<SuperAdminDashboard />} />
+                <Route path="super-admin/audit" element={<SuperAdminDashboard />} />
               </Route>
 
               {/* Catch-all route */}

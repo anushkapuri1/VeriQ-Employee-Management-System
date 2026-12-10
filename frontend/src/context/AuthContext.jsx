@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authAPI } from '../services/api';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import api, { authAPI } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -28,9 +28,20 @@ export function AuthProvider({ children }) {
     return response.data;
   };
 
-  const register = async (userData) => {
-    const response = await authAPI.register(userData);
-    setUser(response.data.user);
+  const register = async (data) => {
+    let response;
+    if (data?.invitation_token || data?.token || (data?.endpoint && data.endpoint !== '/auth/register-company')) {
+      const endpoint = data.endpoint || '/auth/accept-invitation';
+      response = await api.post(endpoint, {
+        ...data,
+        token: data.token || data.invitation_token,
+      });
+    } else {
+      response = await authAPI.registerCompany(data);
+    }
+    if (response.data?.user) {
+      setUser(response.data.user);
+    }
     return response.data;
   };
 
@@ -42,8 +53,46 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const roleHelpers = useMemo(() => {
+    const role = (user?.role || '').toUpperCase();
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const isCompanyAdmin = role === 'COMPANY_ADMIN';
+    const isHRManager = role === 'HR_MANAGER';
+    const isEmployee = role === 'EMPLOYEE';
+
+    return {
+      role,
+      isSuperAdmin,
+      isCompanyAdmin,
+      isHRManager,
+      isEmployee,
+      // Common aliases used across components
+      isAdmin: isCompanyAdmin || isSuperAdmin,
+      isHR: isHRManager,
+      // Permission helpers
+      canManageCompany: isCompanyAdmin,
+      canManageHR: isCompanyAdmin || isHRManager,
+      canViewReports: isCompanyAdmin || isHRManager,
+      canRunValidation: isCompanyAdmin || isHRManager,
+      canApprovePayroll: isCompanyAdmin,
+      canProcessPayroll: isCompanyAdmin || isHRManager,
+      canAccessSuperAdmin: isSuperAdmin,
+    };
+  }, [user]);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, checkAuth }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        setUser,
+        loading,
+        login,
+        register,
+        logout,
+        checkAuth,
+        ...roleHelpers,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

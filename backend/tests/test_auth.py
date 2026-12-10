@@ -1,295 +1,133 @@
-import pytest
-from app import db
+import secrets
+from datetime import datetime, timedelta, timezone
+from app.models.base import db
+from app.models.enums import UserRole, InvitationStatus
+from app.models.company import Company
 from app.models.user import User
-from app.models.employee import Employee
-from app.models.department import Department
-from create_admin import create_admin
-from werkzeug.security import check_password_hash
+from app.models.invitation import Invitation
+from app.models.verification import EmailVerificationToken, PasswordResetToken
 
-# 1. Empty login form
-def test_case_1_empty_login_form(client):
-    response = client.post('/api/auth/login', json={})
-    assert response.status_code == 400
-    assert 'error' in response.get_json()
+def test_company_registration(client):
+    """Test successful company registration and duplicate detection."""
+    payload = {
+        'company_name': 'Initech Solutions',
+        'admin_name': 'Peter Gibbons',
+        'admin_email': 'peter@initech.com',
+        'password': 'SecurePassword123!',
+        'country': 'US'
+    }
+    res = client.post('/api/auth/register-company', json=payload)
+    assert res.status_code == 201
+    data = res.get_json()
+    assert data['company']['name'] == 'Initech Solutions'
+    assert data['company']['status'] == 'pending_review'
+    assert data['user']['email'] == 'peter@initech.com'
 
-    response2 = client.post('/api/auth/login', json={'email': '', 'password': ''})
-    assert response2.status_code == 400
-    assert 'error' in response2.get_json()
+    # Duplicate company name check
+    res_dup = client.post('/api/auth/register-company', json=payload)
+    assert res_dup.status_code == 409
 
-# 2. Invalid email format
-def test_case_2_invalid_email_format(client):
-    response = client.post('/api/auth/register', json={
-        'full_name': 'Valid Name',
-        'email': 'not-an-email-format',
-        'password': 'SecurePassword@123',
-        'confirm_password': 'SecurePassword@123'
-    })
-    assert response.status_code == 422
-    data = response.get_json()
-    assert 'email' in data.get('errors', {}) or 'error' in data
+def test_login_invalid_credentials(client, company_admin):
+    """Test login rejection on bad credentials."""
+    res = client.post('/api/auth/login', json={'email': 'admin@acme.com', 'password': 'WrongPassword!'})
+    assert res.status_code == 401
 
-# 3. Unregistered email
-def test_case_3_unregistered_email(client):
-    response = client.post('/api/auth/login', json={
-        'email': 'doesnotexist@nowhere.test',
-        'password': 'SecurePassword@123'
-    })
-    assert response.status_code == 401
-    # Generic error avoids email enumeration
-    assert response.get_json()['error'] == 'Invalid email or password.'
+def test_login_success_and_logout(client, company_admin):
+    """Test login success and session termination."""
+    res = client.post('/api/auth/login', json={'email': 'admin@acme.com', 'password': 'AdminPass123!'})
+    assert res.status_code == 200
+    assert res.get_json()['user']['role'] == 'COMPANY_ADMIN'
 
-# 4. Incorrect password
-def test_case_4_incorrect_password(client):
-    response = client.post('/api/auth/login', json={
-        'email': 'admin@veriq.test',
-        'password': 'WrongPassword123!'
-    })
-    assert response.status_code == 401
-    assert response.get_json()['error'] == 'Invalid email or password.'
-
-# 5. Correct registered credentials
-def test_case_5_correct_registered_credentials(client):
-    reg_email = 'verified.user@veriq.test'
-    reg_pass = 'StrongPassword@2026'
-
-    # Register
-    reg_resp = client.post('/api/auth/register', json={
-        'full_name': 'Verified Tester',
-        'email': reg_email,
-        'password': reg_pass,
-        'confirm_password': reg_pass
-    })
-    assert reg_resp.status_code == 201
-
-    # Logout to test explicit login
-    client.post('/api/auth/logout')
-
-    # Login
-    login_resp = client.post('/api/auth/login', json={
-        'email': reg_email,
-        'password': reg_pass
-    })
-    assert login_resp.status_code == 200
-    data = login_resp.get_json()
-    assert 'user' in data
-    assert data['user']['email'] == reg_email
-    assert data['user']['full_name'] == 'Verified Tester'
-
-# 6. Duplicate registration
-def test_case_6_duplicate_registration(client):
-    dup_email = 'duplicate.test@veriq.test'
-    pwd = 'TestPassword@123'
-
-    # First registration
-    res1 = client.post('/api/auth/register', json={
-        'full_name': 'First User',
-        'email': dup_email,
-        'password': pwd,
-        'confirm_password': pwd
-    })
-    assert res1.status_code == 201
-
-    # Second registration with uppercase variations
-    res2 = client.post('/api/auth/register', json={
-        'full_name': 'Second User',
-        'email': dup_email.upper(),
-        'password': pwd,
-        'confirm_password': pwd
-    })
-    assert res2.status_code == 409
-    assert 'already exists' in res2.get_json()['error'].lower()
-
-# 7. Password hashing in the database
-def test_case_7_password_hashing_in_database(client, app):
-    hash_email = 'hashing.audit@veriq.test'
-    raw_pass = 'UnhashedSecret@99'
-
-    client.post('/api/auth/register', json={
-        'full_name': 'Hash Verification User',
-        'email': hash_email,
-        'password': raw_pass,
-        'confirm_password': raw_pass
-    })
-
-    with app.app_context():
-        user = User.query.filter_by(email=hash_email).first()
-        assert user is not None
-        # Must not be plain text
-        assert user.password_hash != raw_pass
-        # Must use standard Werkzeug salt / hash prefix (scrypt: or pbkdf2:)
-        assert user.password_hash.startswith(('scrypt:', 'pbkdf2:'))
-        # Must verify correctly with check_password_hash
-        assert check_password_hash(user.password_hash, raw_pass)
-        assert not check_password_hash(user.password_hash, 'WrongSecret')
-        # to_dict must NEVER expose password_hash
-        user_dict = user.to_dict()
-        assert 'password_hash' not in user_dict
-        assert 'password' not in user_dict
-
-# 8. Session persistence after refresh
-def test_case_8_session_persistence_after_refresh(client):
-    session_email = 'session.test@veriq.test'
-    pwd = 'SessionPassword@2026'
-
-    client.post('/api/auth/register', json={
-        'full_name': 'Session User',
-        'email': session_email,
-        'password': pwd,
-        'confirm_password': pwd
-    })
-
-    # Simulating page refresh / subsequent authenticated call
-    me_resp = client.get('/api/auth/me')
-    assert me_resp.status_code == 200
-    assert me_resp.get_json()['user']['email'] == session_email
-
-# 9. Successful logout
-def test_case_9_successful_logout(client):
-    logout_email = 'logout.test@veriq.test'
-    pwd = 'LogoutPassword@2026'
-
-    client.post('/api/auth/register', json={
-        'full_name': 'Logout User',
-        'email': logout_email,
-        'password': pwd,
-        'confirm_password': pwd
-    })
+    # Verify session profile
+    res_me = client.get('/api/auth/me')
+    assert res_me.status_code == 200
+    assert res_me.get_json()['user']['email'] == 'admin@acme.com'
 
     # Logout
-    logout_resp = client.post('/api/auth/logout')
-    assert logout_resp.status_code == 200
+    res_logout = client.post('/api/auth/logout')
+    assert res_logout.status_code == 200
 
-    # Subsquent me call must be rejected
-    after_me = client.get('/api/auth/me')
-    assert after_me.status_code == 401
+    # Access denied after logout
+    res_denied = client.get('/api/auth/me')
+    assert res_denied.status_code == 401
 
-# 10. Accessing protected APIs without authentication
-def test_case_10_accessing_protected_apis_without_authentication(client):
-    client.post('/api/auth/logout')  # ensure unauthenticated
+def test_email_verification_lifecycle(client, company_admin):
+    """Test token verification, expired token rejection, and reuse rejection."""
+    user, _ = company_admin
+    user.is_email_verified = False
+    db.session.commit()
 
-    protected_endpoints = [
-        ('/api/employees', 'GET'),
-        ('/api/departments', 'GET'),
-        ('/api/quality/scores', 'GET'),
-        ('/api/tqm/overview', 'GET'),
-        ('/api/audit/logs', 'GET'),
-        ('/api/reports/summary', 'GET'),
-        ('/api/settings', 'GET'),
-    ]
-
-    for endpoint, method in protected_endpoints:
-        if method == 'GET':
-            resp = client.get(endpoint)
-        else:
-            resp = client.post(endpoint, json={})
-        assert resp.status_code == 401, f"Endpoint {endpoint} allowed unauthenticated access with status {resp.status_code}"
-
-# 11. Attempting to register as an administrator
-def test_case_11_attempting_to_register_as_administrator(client, app):
-    exploit_email = 'privilege.escalate@veriq.test'
-    pwd = 'EscalationPassword@123'
-
-    # Attempt to inject admin role
-    res = client.post('/api/auth/register', json={
-        'full_name': 'Infiltrator',
-        'email': exploit_email,
-        'password': pwd,
-        'confirm_password': pwd,
-        'role': 'admin'
-    })
-    assert res.status_code == 201
-
-    with app.app_context():
-        user = User.query.filter_by(email=exploit_email).first()
-        assert user is not None
-        # Public self-registration MUST strictly assign 'viewer', NEVER 'admin'
-        assert user.role == 'viewer'
-        assert not user.is_admin
-
-# 12. Creating the first administrator through the secure command
-def test_case_12_creating_admin_through_secure_command(app):
-    admin_email = 'cli.admin@veriq.test'
-    admin_pass = 'SuperSecureCliAdmin@2026'
-
-    # Create admin via secure CLI function
-    success = create_admin(
-        name='CLI Executive Admin',
-        email=admin_email,
-        password=admin_pass,
-        force=True,
-        app_instance=app
+    # Expired token test
+    raw_expired = secrets.token_urlsafe(32)
+    t_exp = EmailVerificationToken(
+        user_id=user.id,
+        token_hash=EmailVerificationToken.hash_token(raw_expired),
+        expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        is_consumed=False
     )
-    assert success is True
+    db.session.add(t_exp)
+    db.session.commit()
 
-    with app.app_context():
-        user = User.query.filter_by(email=admin_email).first()
-        assert user is not None
-        assert user.role == 'admin'
-        assert user.is_admin
-        assert check_password_hash(user.password_hash, admin_pass)
+    res_exp = client.post('/api/auth/verify-email', json={'token': raw_expired})
+    assert res_exp.status_code == 400
+    assert 'expired' in res_exp.get_json()['error'].lower()
 
-    # Refuse duplicate administrator with same email
-    second_try = create_admin(
-        name='CLI Executive Duplicate',
-        email=admin_email,
-        password=admin_pass,
-        force=True,
-        app_instance=app
+    # Valid token test
+    raw_valid = secrets.token_urlsafe(32)
+    t_valid = EmailVerificationToken(
+        user_id=user.id,
+        token_hash=EmailVerificationToken.hash_token(raw_valid),
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        is_consumed=False
     )
-    assert second_try is False
+    db.session.add(t_valid)
+    db.session.commit()
 
-# 13. Existing employee data remaining intact
-def test_case_13_existing_employee_data_intact(auth_client, app):
-    with app.app_context():
-        # Verify database tables and employee count
-        dept = Department.query.first()
-        assert dept is not None
+    res_valid = client.post('/api/auth/verify-email', json={'token': raw_valid})
+    assert res_valid.status_code == 200
+    assert res_valid.get_json()['user']['is_email_verified'] is True
 
-        # Create or verify employee record
-        emp = Employee.query.filter_by(email='integrity.test@veriq.test').first()
-        if not emp:
-            from datetime import date
-            emp = Employee(
-                employee_id='VRQ-99999',
-                full_name='Integrity Verification Officer',
-                email='integrity.test@veriq.test',
-                phone='9876543210',
-                department_id=dept.id,
-                designation='Integrity Inspector',
-                joining_date=date(2023, 1, 1),
-                salary=75000,
-                status='Active'
-            )
-            db.session.add(emp)
-            db.session.commit()
+    # Reused token test
+    res_reused = client.post('/api/auth/verify-email', json={'token': raw_valid})
+    assert res_reused.status_code == 400
+    assert 'consumed' in res_reused.get_json()['error'].lower()
 
-        # Query via authenticated endpoint
-        resp = auth_client.get('/api/employees?search=Integrity')
-        assert resp.status_code == 200
-        data = resp.get_json()
-        assert any(e['email'] == 'integrity.test@veriq.test' for e in data['employees'])
+def test_invitation_lifecycle(client, company_admin):
+    """Test full invitation onboarding, expiration, and revocation."""
+    # Login as admin
+    client.post('/api/auth/login', json={'email': 'admin@acme.com', 'password': 'AdminPass123!'})
 
-# 14. Role-based access control enforcement (Viewer role cannot mutate or delete)
-def test_case_14_rbac_viewer_restricted_actions(client, app):
-    viewer_email = 'viewer.rbac@veriq.test'
-    pwd = 'ViewerPassword@123'
-
-    # Register viewer
-    client.post('/api/auth/register', json={
-        'full_name': 'RBAC Viewer',
-        'email': viewer_email,
-        'password': pwd,
-        'confirm_password': pwd
+    # Invite HR Manager
+    invite_res = client.post('/api/auth/invite', json={
+        'email': 'newhr@acme.com',
+        'role': 'HR_MANAGER'
     })
+    assert invite_res.status_code == 201
 
-    # Viewer attempts to delete an employee -> 403 Forbidden
-    res_del = client.delete('/api/employees/1')
-    assert res_del.status_code == 403
+    invitation = Invitation.query.filter_by(email='newhr@acme.com').first()
+    assert invitation is not None
+    assert invitation.status == 'pending'
 
-    # Viewer attempts to create a department -> 403 Forbidden
-    res_dept = client.post('/api/departments', json={'name': 'Hacked Dept', 'code': 'HCK'})
-    assert res_dept.status_code == 403
+    # Test onboarding with token
+    raw_token = secrets.token_urlsafe(32)
+    invitation.token_hash = Invitation.hash_token(raw_token)
+    db.session.commit()
 
-    # Viewer attempts to update system settings -> 403 Forbidden
-    res_set = client.put('/api/settings', json={'validation_rules': {}})
-    assert res_set.status_code == 403
+    accept_res = client.post('/api/auth/accept-invitation', json={
+        'token': raw_token,
+        'full_name': 'Helen HR',
+        'password': 'HelenSecurePass123!'
+    })
+    assert accept_res.status_code == 201
+    assert accept_res.get_json()['user']['role'] == 'HR_MANAGER'
+
+    # Ensure token is now accepted and cannot be reused
+    inv_check = Invitation.query.get(invitation.id)
+    assert inv_check.status == 'accepted'
+
+    accept_again = client.post('/api/auth/accept-invitation', json={
+        'token': raw_token,
+        'full_name': 'Helen HR',
+        'password': 'HelenSecurePass123!'
+    })
+    assert accept_again.status_code == 400

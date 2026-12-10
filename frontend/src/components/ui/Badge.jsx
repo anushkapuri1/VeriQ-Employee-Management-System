@@ -2,39 +2,39 @@ import React from 'react';
 
 export default function Badge({ children, variant = 'neutral', size = 'sm', className = '' }) {
   const sizeStyles = {
-    sm: 'text-[11.5px] px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider',
-    md: 'text-[12.5px] px-3 py-1 rounded-full font-semibold tracking-wide',
+    sm: 'text-[11px] px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wider',
+    md: 'text-xs px-3 py-1 rounded-full font-semibold tracking-wide',
   };
 
   const variantStyles = {
-    // Quality & Validity
-    teal: 'bg-teal/15 text-teal-dark dark:text-teal border border-teal/30',
-    valid: 'bg-teal/15 text-teal-dark dark:text-teal border border-teal/30',
-    Active: 'bg-teal/15 text-teal-dark dark:text-teal border border-teal/30',
+    // Quality & Validity (Mint/Teal)
+    teal: 'bg-[#E6F8F5] text-[#0D9488] dark:bg-[#12363D] dark:text-[#5EEAD4] border border-[#A7E6DC] dark:border-[#1E7485]',
+    valid: 'bg-[#E6F8F5] text-[#0D9488] dark:bg-[#12363D] dark:text-[#5EEAD4] border border-[#A7E6DC] dark:border-[#1E7485]',
+    Active: 'bg-[#E6F8F5] text-[#0D9488] dark:bg-[#12363D] dark:text-[#5EEAD4] border border-[#A7E6DC] dark:border-[#1E7485]',
+    Resolved: 'bg-[#E6F8F5] text-[#0D9488] dark:bg-[#12363D] dark:text-[#5EEAD4] border border-[#A7E6DC] dark:border-[#1E7485]',
 
-    // Defects & Critical
-    coral: 'bg-coral/15 text-coral-dark dark:text-coral border border-coral/30',
-    invalid: 'bg-coral/15 text-coral-dark dark:text-coral border border-coral/30',
-    Critical: 'bg-coral/20 text-coral-dark dark:text-coral border border-coral/40 font-bold',
-    High: 'bg-coral/15 text-coral-dark dark:text-coral border border-coral/30',
-    Terminated: 'bg-coral/15 text-coral-dark dark:text-coral border border-coral/30',
+    // Defects & Critical (Red/Coral)
+    coral: 'bg-status-error/15 text-status-error border border-status-error/30',
+    invalid: 'bg-status-error/15 text-status-error border border-status-error/30',
+    Critical: 'bg-status-error/20 text-status-error border border-status-error/40 font-bold',
+    High: 'bg-status-error/15 text-status-error border border-status-error/30',
+    Terminated: 'bg-status-error/15 text-status-error border border-status-error/30',
 
-    // Analytical & TQM
-    lavender: 'bg-lavender/15 text-lavender-dark dark:text-lavender border border-lavender/30',
-    Medium: 'bg-lavender/15 text-lavender-dark dark:text-lavender border border-lavender/30',
-    Reviewed: 'bg-lavender/15 text-lavender-dark dark:text-lavender border border-lavender/30',
+    // Analytical & Warning (Cyan / Amber)
+    lavender: 'bg-[#EFF6FF] text-[#2563EB] dark:bg-[#1E293B] dark:text-[#60A5FA] border border-[#BFDBFE] dark:border-[#334155]',
+    Medium: 'bg-status-warning/15 text-status-warning border border-status-warning/30',
+    Reviewed: 'bg-[#EFF6FF] text-[#2563EB] dark:bg-[#1E293B] dark:text-[#60A5FA] border border-[#BFDBFE] dark:border-[#334155]',
 
-    // Brand Lime & Key Metrics
-    lime: 'bg-lime/25 text-plum-900 border border-lime/50 font-bold',
-    Resolved: 'bg-teal/15 text-teal-dark dark:text-teal border border-teal/30',
+    // Cyan / Brand Accent
+    lime: 'bg-[#22D3EE]/20 text-[#0F3D48] dark:text-[#22D3EE] border border-[#22D3EE]/40 font-bold',
 
     // Inactive & Low Severity
-    muted: 'bg-muted/15 text-charcoal-700 dark:text-muted-light border border-muted/30',
-    Low: 'bg-muted/15 text-charcoal-700 dark:text-muted-light border border-muted/30',
-    Inactive: 'bg-muted/20 text-charcoal-700 dark:text-muted-light border border-muted/30',
-    'On Leave': 'bg-lavender/15 text-lavender-dark dark:text-lavender border border-lavender/30',
+    muted: 'bg-brand-bg text-brand-text-secondary border border-brand-border',
+    Low: 'bg-brand-bg text-brand-text-secondary border border-brand-border',
+    Inactive: 'bg-brand-bg text-brand-text-secondary border border-brand-border',
+    'On Leave': 'bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]',
 
-    neutral: 'bg-charcoal/10 dark:bg-white/10 text-charcoal dark:text-ivory border border-canvas-border',
+    neutral: 'bg-brand-bg dark:bg-brandDark-cardSecondary text-brand-text dark:text-brandDark-text border border-brand-border dark:border-brandDark-border',
   };
 
   const activeVariant = variantStyles[variant] || variantStyles.neutral;

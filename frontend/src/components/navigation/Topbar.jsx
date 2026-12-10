@@ -1,25 +1,29 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Menu,
-  CheckCircle2,
   Bell,
   LogOut,
   User,
   Settings,
   ChevronDown,
+  Building2,
+  Check,
   ShieldCheck,
-  Sparkles,
+  Search
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import SearchBar from '../ui/SearchBar';
+import { notificationsAPI } from '../../services/api';
 import ThemeToggle from '../ui/ThemeToggle';
 
 export default function Topbar({ setMobileOpen }) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const { user, logout } = useAuth();
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const { user, isEmployee, logout } = useAuth();
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -27,7 +31,23 @@ export default function Topbar({ setMobileOpen }) {
   const profileRef = useRef(null);
   const notifRef = useRef(null);
 
-  // Close dropdowns on outside click
+  const fetchNotifications = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await notificationsAPI.getAll();
+      setNotifications(res.data.notifications || []);
+      setUnreadCount(res.data.unread_count || 0);
+    } catch {
+      // Quiet fail if session inactive
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 30000);
+    return () => clearInterval(interval);
+  }, [fetchNotifications]);
+
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (profileRef.current && !profileRef.current.contains(e.target)) {
@@ -51,168 +71,202 @@ export default function Topbar({ setMobileOpen }) {
     }
   };
 
-  const getPageInfo = () => {
-    const path = location.pathname;
-    if (path === '/') return { title: 'Operational Overview', breadcrumb: 'Dashboard' };
-    if (path.startsWith('/employees')) return { title: 'Employee Directory', breadcrumb: 'Staff Records' };
-    if (path.startsWith('/quality')) return { title: 'Data Quality Center', breadcrumb: '4-Pillar Quality' };
-    if (path.startsWith('/validation-lab')) return { title: 'Validation Lab', breadcrumb: 'Pre-Ingestion Testing' };
-    if (path.startsWith('/tqm')) return { title: 'TQM Studio', breadcrumb: 'Continuous Improvement' };
-    if (path.startsWith('/audit')) return { title: 'Audit Trail', breadcrumb: 'Immutable Logs' };
-    if (path.startsWith('/reports')) return { title: 'Reports & Analytics', breadcrumb: 'Workforce Intelligence' };
-    if (path.startsWith('/settings')) return { title: 'Settings', breadcrumb: 'System Controls' };
-    return { title: 'VeriQ Platform', breadcrumb: 'Overview' };
+  const markAllRead = async () => {
+    try {
+      await notificationsAPI.markAllRead();
+      setUnreadCount(0);
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    } catch {
+      toast.error('Failed to mark all as read');
+    }
   };
 
-  const pageInfo = getPageInfo();
+  // Compute title
+  const pathParts = location.pathname.split('/').filter(Boolean);
+  const getBreadcrumbTitle = () => {
+    if (pathParts.length === 0) {
+      if (user?.role === 'SUPER_ADMIN') return 'Platform Super Admin';
+      if (user?.role === 'EMPLOYEE') return 'Employee Portal';
+      return 'Analytics & Operations';
+    }
+    const first = pathParts[0];
+    switch (first) {
+      case 'super-admin': return 'Platform Governance';
+      case 'employees': return 'Employee Directory';
+      case 'departments': return 'Departments & Organization';
+      case 'validation-lab': return 'Data Validation Lab';
+      case 'defects': return 'Data Quality Analytics';
+      case 'payroll': return 'Payroll & Compensation';
+      case 'tqm': return 'Data Quality Management';
+      case 'audit': return 'Audit Trail & Health';
+      case 'reports': return 'Workforce Reports';
+      case 'invitations': return 'Team Invitations';
+      case 'settings': return 'Company Settings';
+      case 'my-profile': return 'My Profile';
+      case 'my-corrections': return 'Correction Requests';
+      case 'my-payslips': return 'My Payslips';
+      case 'corrections': return 'Correction Reviews';
+      default: return first.replace('-', ' ').toUpperCase();
+    }
+  };
 
   return (
-    <header className="h-16 flex items-center justify-between px-4 sm:px-6 border-b border-canvas-border dark:border-[#2B2738] bg-white/80 dark:bg-[#15131C]/90 backdrop-blur-md z-30 select-none transition-colors">
-      {/* Left: Mobile Toggle + Breadcrumb & Title */}
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="h-16 px-4 md:px-6 flex items-center justify-between sticky top-0 z-20 transition-colors">
+      {/* Left: Mobile Menu & Breadcrumbs */}
+      <div className="flex items-center gap-3">
         <button
           onClick={() => setMobileOpen(true)}
-          className="lg:hidden p-1.5 rounded-xl border border-canvas-border dark:border-charcoal-700 hover:bg-ivory-200 dark:hover:bg-charcoal-800 text-charcoal dark:text-ivory transition-colors"
-          aria-label="Open mobile navigation"
+          className="md:hidden p-2 rounded-xl text-brand-text dark:text-brandDark-text hover:bg-white/60 dark:hover:bg-brandDark-card/60 transition-colors"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[12px] font-mono uppercase tracking-wider text-muted">
-            <span className="text-muted-dark dark:text-muted-light font-bold">VeriQ</span>
-            <span>/</span>
-            <span className="truncate">{pageInfo.breadcrumb}</span>
-          </div>
-          <h1 className="font-display font-extrabold text-[15px] sm:text-[16.5px] text-charcoal-900 dark:text-ivory tracking-tight truncate leading-tight">
-            {pageInfo.title}
-          </h1>
+        <div className="flex items-center gap-3">
+          <span className="font-heading font-extrabold text-lg md:text-xl text-brand-text dark:text-brandDark-text tracking-tight">
+            {getBreadcrumbTitle()}
+          </span>
+          {user?.company_name ? (
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 dark:bg-brandDark-card text-brand-text-secondary dark:text-brandDark-text-secondary border border-brand-border dark:border-brandDark-border shadow-xs">
+              <Building2 className="w-3.5 h-3.5 text-brand-primary dark:text-brandDark-primary" />
+              {user.company_name}
+            </span>
+          ) : user?.role === 'SUPER_ADMIN' ? (
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 dark:bg-brandDark-card text-coral border border-coral/30 shadow-xs">
+              <ShieldCheck className="w-3.5 h-3.5 text-coral" />
+              Platform Super Admin
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {/* Middle: Global Search Bar (hidden on overview page to avoid duplicate search inputs) */}
-      {location.pathname !== '/' && (
-        <div className="hidden md:block flex-1 max-w-xs lg:max-w-md mx-4">
-          <SearchBar />
-        </div>
-      )}
-
-      {/* Right: Quick actions, notifications, theme switcher, profile dropdown */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* TQM Verification Status Pill */}
-        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal/10 border border-teal/30 text-teal-dark dark:text-teal text-[12px] font-mono font-bold tracking-wide">
-          <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>TQM VERIFIED</span>
-        </div>
-
+      {/* Right Controls */}
+      <div className="flex items-center gap-2.5 sm:gap-3">
         {/* Theme Toggle */}
         <ThemeToggle />
 
-        {/* Notifications Popover */}
-        <div ref={notifRef} className="relative">
+        {/* Notifications Dropdown */}
+        <div className="relative" ref={notifRef}>
           <button
             onClick={() => setNotificationsOpen(!notificationsOpen)}
-            className="relative p-2 rounded-xl border border-canvas-border dark:border-[#2B2738] bg-white dark:bg-[#181620] text-charcoal-700 dark:text-ivory hover:bg-ivory-200 dark:hover:bg-[#23202E] transition-all shadow-sm"
-            aria-label="Notifications"
+            className="relative p-2.5 rounded-xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border text-brand-text-secondary dark:text-brandDark-text-secondary hover:text-brand-text dark:hover:text-white transition-all shadow-xs"
+            title="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-coral animate-pulse" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-status-error text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
           </button>
 
+          {/* Notifications Flyout */}
           {notificationsOpen && (
-            <div
-              className="absolute right-0 mt-2 w-80 rounded-2xl bg-white dark:bg-[#181620] border border-canvas-border dark:border-[#2B2738] shadow-2xl p-4 text-xs z-50 animate-scale-up"
-            >
-              <div className="flex items-center justify-between pb-2 mb-3 border-b border-canvas-border dark:border-charcoal-700">
-                <span className="font-display font-bold text-xs text-charcoal dark:text-ivory flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-lime-dark dark:text-lime" />
-                  Live Audit Feed
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xl z-50 overflow-hidden animate-fade-in">
+              <div className="p-3.5 border-b border-brand-border dark:border-brandDark-border flex items-center justify-between bg-brand-bg/50 dark:bg-brandDark-cardSecondary">
+                <span className="font-heading font-bold text-sm text-brand-text dark:text-brandDark-text">
+                  Notifications
                 </span>
-                <span className="text-3xs text-muted font-mono bg-ivory-200 dark:bg-charcoal-700 px-2 py-0.5 rounded-full">
-                  Real-time
-                </span>
+                {unreadCount > 0 && (
+                  <button
+                    onClick={markAllRead}
+                    className="text-xs font-semibold text-brand-primary dark:text-brandDark-primary hover:underline flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Mark all read
+                  </button>
+                )}
               </div>
-              <div className="space-y-2">
-                <div className="p-2.5 rounded-xl bg-ivory-100/70 dark:bg-charcoal-800/60 border border-canvas-border/80 dark:border-charcoal-700/60">
-                  <p className="font-bold text-xs text-charcoal-900 dark:text-ivory">
-                    Zero-Defect Enforcement
-                  </p>
-                  <p className="text-2xs text-muted mt-0.5 leading-relaxed">
-                    All mutation attempts are checked through client, server, and SQLite schemas.
-                  </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-ivory-100/70 dark:bg-charcoal-800/60 border border-canvas-border/80 dark:border-charcoal-700/60">
-                  <p className="font-bold text-xs text-charcoal-900 dark:text-ivory">
-                    SQLite Store Synchronized
-                  </p>
-                  <p className="text-2xs text-muted mt-0.5 leading-relaxed">
-                    Persistent database ready. Formula injection sanitization active on CSV paths.
-                  </p>
-                </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-brand-border/60 dark:divide-brandDark-border/60">
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-brand-text-secondary dark:text-brandDark-text-secondary">
+                    No new notifications
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`p-3.5 text-xs hover:bg-brand-bg/30 dark:hover:bg-brandDark-bg/30 transition-colors ${
+                        !n.is_read ? 'bg-brand-mint-light/20 dark:bg-brandDark-primary/10' : ''
+                      }`}
+                    >
+                      <p className="font-semibold text-brand-text dark:text-brandDark-text leading-snug">
+                        {n.title || n.message}
+                      </p>
+                      {n.title && n.message && (
+                        <p className="text-brand-text-secondary dark:text-brandDark-text-secondary mt-1 text-[11.5px]">
+                          {n.message}
+                        </p>
+                      )}
+                      <span className="text-[10px] text-brand-text-secondary/70 dark:text-brandDark-text-secondary/70 mt-1 block">
+                        {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Profile Menu Dropdown */}
-        <div ref={profileRef} className="relative">
+        {/* User Profile Pill Dropdown */}
+        <div className="relative" ref={profileRef}>
           <button
             onClick={() => setProfileOpen(!profileOpen)}
-            className="flex items-center gap-2 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl border border-canvas-border dark:border-[#2B2738] bg-white dark:bg-[#181620] hover:bg-ivory-200 dark:hover:bg-[#23202E] transition-all shadow-sm"
+            className="flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border text-brand-text dark:text-brandDark-text hover:border-brand-primary transition-all shadow-xs"
           >
-            <div className="w-7 h-7 rounded-lg bg-plum-900 dark:bg-lime/20 text-lime dark:text-lime font-mono text-xs font-bold flex items-center justify-center">
-              {user?.full_name?.charAt(0) || 'A'}
+            <div className="w-7 h-7 rounded-lg bg-[#0F3D48] text-white flex items-center justify-center font-heading font-black text-xs shadow-xs">
+              {user?.full_name?.charAt(0) || user?.email?.charAt(0) || 'U'}
             </div>
-            <span className="hidden sm:inline font-display font-bold text-xs text-charcoal-900 dark:text-ivory max-w-[100px] truncate">
-              {user?.full_name || 'Admin'}
+            <span className="hidden md:inline-block font-semibold text-xs text-brand-text dark:text-brandDark-text max-w-[120px] truncate">
+              {user?.full_name || user?.email?.split('@')[0] || 'User'}
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-muted hidden sm:inline" />
+            <ChevronDown className="w-3.5 h-3.5 text-brand-text-secondary dark:text-brandDark-text-secondary" />
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#181620] border border-canvas-border dark:border-[#2B2738] shadow-2xl p-2 text-xs z-50 animate-scale-up">
-              <div className="px-3 py-2 border-b border-canvas-border dark:border-charcoal-700/80 mb-1">
-                <p className="font-bold text-xs text-charcoal-900 dark:text-ivory truncate">
-                  {user?.full_name || 'Active User'}
+            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xl z-50 overflow-hidden py-1.5 animate-fade-in">
+              <div className="px-4 py-2.5 border-b border-brand-border/60 dark:border-brandDark-border/60">
+                <p className="text-xs font-bold text-brand-text dark:text-brandDark-text truncate">
+                  {user?.full_name || 'User'}
                 </p>
-                <p className="text-2xs font-mono text-muted truncate">
-                  {user?.email || 'authenticated@veriq.local'}
+                <p className="text-[11px] text-brand-text-secondary dark:text-brandDark-text-secondary truncate mt-0.5">
+                  {user?.email}
                 </p>
-                <span className="inline-block mt-1.5 text-3xs font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-lime/20 text-plum-900 dark:text-lime">
-                  {user?.role || 'viewer'}
-                </span>
               </div>
 
-              <div className="space-y-0.5">
+              <div className="py-1 text-xs">
                 <button
                   onClick={() => {
                     setProfileOpen(false);
-                    navigate('/settings');
+                    navigate(isEmployee ? '/my-profile' : '/settings');
                   }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-ivory-100 dark:hover:bg-charcoal-700/60 flex items-center gap-2.5 text-charcoal-700 dark:text-ivory-200"
+                  className="w-full text-left px-4 py-2 text-brand-text dark:text-brandDark-text hover:bg-brand-bg dark:hover:bg-brandDark-cardSecondary flex items-center gap-2.5"
                 >
-                  <Settings className="w-3.5 h-3.5 text-muted" />
-                  <span>Quality Settings</span>
+                  <User className="w-3.5 h-3.5 text-brand-primary" />
+                  <span>Profile & Account</span>
                 </button>
-                <button
-                  onClick={() => {
-                    setProfileOpen(false);
-                    navigate('/audit');
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-ivory-100 dark:hover:bg-charcoal-700/60 flex items-center gap-2.5 text-charcoal-700 dark:text-ivory-200"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-muted" />
-                  <span>Audit Logs</span>
-                </button>
-              </div>
 
-              <div className="pt-1 mt-1 border-t border-canvas-border dark:border-charcoal-700/80">
+                {!isEmployee && (
+                  <button
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate('/settings');
+                    }}
+                    className="w-full text-left px-4 py-2 text-brand-text dark:text-brandDark-text hover:bg-brand-bg dark:hover:bg-brandDark-cardSecondary flex items-center gap-2.5"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-brand-primary" />
+                    <span>Settings</span>
+                  </button>
+                )}
+
+                <div className="my-1 border-t border-brand-border/60 dark:border-brandDark-border/60" />
+
                 <button
                   onClick={handleLogout}
-                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-coral/10 text-coral flex items-center gap-2.5 font-semibold"
+                  className="w-full text-left px-4 py-2 text-status-error hover:bg-status-error/10 flex items-center gap-2.5 font-semibold"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign out</span>
+                  <span>Sign Out</span>
                 </button>
               </div>
             </div>

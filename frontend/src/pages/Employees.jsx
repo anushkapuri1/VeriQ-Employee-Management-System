@@ -15,8 +15,11 @@ import {
   CheckCircle2,
   MoreVertical,
   X,
+  Globe,
+  Building2,
 } from 'lucide-react';
 import { employeesAPI, departmentsAPI } from '../services/api';
+import { COUNTRIES, getCountryByName } from '../utils/countries';
 import { useToast } from '../context/ToastContext';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -28,6 +31,9 @@ import Pagination from '../components/ui/Pagination';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import EmployeeFormModal from './EmployeeFormModal';
+import TrustProfileDrawer from '../components/employees/TrustProfileDrawer';
+import { formatCurrency, formatINR, formatUSD } from '../utils/currencyFormatters';
+import { ShieldCheck, ShieldAlert } from 'lucide-react';
 
 export default function Employees() {
   const [employees, setEmployees] = useState([]);
@@ -41,6 +47,8 @@ export default function Employees() {
   // Filters & Sorting
   const [search, setSearch] = useState('');
   const [selectedDept, setSelectedDept] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState('');
+  const [availableCountries, setAvailableCountries] = useState([]);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [sortBy, setSortBy] = useState('created_at');
   const [sortDir, setSortDir] = useState('desc');
@@ -48,7 +56,7 @@ export default function Employees() {
   // Modals state
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [employeeToEdit, setEmployeeToEdit] = useState(null);
-  const [detailEmployee, setDetailEmployee] = useState(null);
+  const [trustProfileEmpId, setTrustProfileEmpId] = useState(null);
   const [deleteConfirmEmp, setDeleteConfirmEmp] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
@@ -66,6 +74,7 @@ export default function Employees() {
         per_page: perPage,
         search,
         department_id: selectedDept || undefined,
+        country: selectedCountry || undefined,
         status: selectedStatus || undefined,
         sort_by: sortBy,
         sort_dir: sortDir,
@@ -79,12 +88,17 @@ export default function Employees() {
     } finally {
       setLoading(false);
     }
-  }, [page, perPage, search, selectedDept, selectedStatus, sortBy, sortDir, toast]);
+  }, [page, perPage, search, selectedDept, selectedCountry, selectedStatus, sortBy, sortDir, toast]);
 
   useEffect(() => {
     departmentsAPI
       .getAll()
       .then((res) => setDepartments(res.data.departments || []))
+      .catch(() => {});
+
+    employeesAPI
+      .getCountries()
+      .then((res) => setAvailableCountries(res.data.countries || []))
       .catch(() => {});
   }, []);
 
@@ -96,9 +110,17 @@ export default function Employees() {
     const action = searchParams.get('action');
     const editId = searchParams.get('editId') || searchParams.get('edit');
     const searchParam = searchParams.get('search');
+    const countryParam = searchParams.get('country');
+    const deptParam = searchParams.get('department_id') || searchParams.get('dept');
 
     if (searchParam) {
       setSearch(searchParam);
+    }
+    if (countryParam) {
+      setSelectedCountry(countryParam);
+    }
+    if (deptParam) {
+      setSelectedDept(deptParam);
     }
 
     if (action === 'add') {
@@ -203,8 +225,8 @@ export default function Employees() {
 
       {/* ── Filters & Search Bar ──────────────────────────────── */}
       <Card className="bg-white dark:bg-charcoal-800 p-4 shadow-card">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* Search Input */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          {/* Search Input (Global text search across employee, country, dept, role) */}
           <div className="lg:col-span-2 relative">
             <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-muted pointer-events-none" />
             <input
@@ -214,9 +236,50 @@ export default function Employees() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by ID, name, email, or role..."
-              className="form-input pl-10 text-[14px]"
+              placeholder="Search employee, country, department, role..."
+              className="form-input pl-10 pr-9 text-[14px]"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
+                className="absolute right-3 top-3 text-muted hover:text-plum-900 dark:hover:text-ivory transition-colors"
+                aria-label="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Country Filter */}
+          <div>
+            <select
+              value={selectedCountry}
+              onChange={(e) => {
+                setSelectedCountry(e.target.value);
+                setPage(1);
+              }}
+              className="form-input text-[14px]"
+            >
+              <option value="">All Countries</option>
+              {availableCountries.length > 0
+                ? availableCountries.map((c) => {
+                    const countryMeta = getCountryByName(c.name);
+                    return (
+                      <option key={c.name} value={c.name}>
+                        {countryMeta?.flag || '🌐'} {c.name} ({c.count})
+                      </option>
+                    );
+                  })
+                : COUNTRIES.slice(0, 15).map((c) => (
+                    <option key={c.code} value={c.name}>
+                      {c.flag} {c.name}
+                    </option>
+                  ))}
+            </select>
           </div>
 
           {/* Department Filter */}
@@ -232,7 +295,7 @@ export default function Employees() {
               <option value="">All Departments</option>
               {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>
-                  {dept.name}
+                  {dept.name} {dept.code ? `(${dept.code})` : ''}
                 </option>
               ))}
             </select>
@@ -276,6 +339,45 @@ export default function Employees() {
             </select>
           </div>
         </div>
+
+        {/* Active Filter Indicators / Clear Filters button */}
+        {(search || selectedCountry || selectedDept || selectedStatus) && (
+          <div className="flex items-center gap-2 mt-3 pt-3 border-t border-canvas-border dark:border-charcoal-700 text-xs">
+            <span className="text-muted font-medium">Active filters:</span>
+            {search && (
+              <span className="px-2 py-0.5 rounded-full bg-lime/20 text-plum-900 dark:text-lime font-mono">
+                Query: "{search}"
+              </span>
+            )}
+            {selectedCountry && (
+              <span className="px-2 py-0.5 rounded-full bg-teal/20 text-teal-dark dark:text-teal font-medium flex items-center gap-1">
+                <Globe className="w-3 h-3" /> {selectedCountry}
+              </span>
+            )}
+            {selectedDept && (
+              <span className="px-2 py-0.5 rounded-full bg-lavender/20 text-lavender-dark dark:text-lavender font-medium flex items-center gap-1">
+                <Building2 className="w-3 h-3" /> {departments.find((d) => String(d.id) === String(selectedDept))?.name || 'Department'}
+              </span>
+            )}
+            {selectedStatus && (
+              <span className="px-2 py-0.5 rounded-full bg-coral/20 text-coral font-medium">
+                Status: {selectedStatus}
+              </span>
+            )}
+            <button
+              onClick={() => {
+                setSearch('');
+                setSelectedCountry('');
+                setSelectedDept('');
+                setSelectedStatus('');
+                setPage(1);
+              }}
+              className="ml-auto text-xs text-coral hover:underline font-medium"
+            >
+              Reset all filters
+            </button>
+          </div>
+        )}
       </Card>
 
       {/* ── Employees Data Table ─────────────────────────────── */}
@@ -293,6 +395,7 @@ export default function Employees() {
               actionLabel="Reset Search Filters"
               onAction={() => {
                 setSearch('');
+                setSelectedCountry('');
                 setSelectedDept('');
                 setSelectedStatus('');
               }}
@@ -348,8 +451,11 @@ export default function Employees() {
                     </td>
 
                     {/* Contact */}
-                    <td className="py-3.5 px-4 font-mono text-[12.5px] text-muted dark:text-muted-light">
-                      {emp.phone}
+                    <td className="py-3.5 px-4 font-mono text-[12.5px]">
+                      <div className="text-charcoal-800 dark:text-ivory-100 font-semibold">{emp.phone}</div>
+                      {emp.country && (
+                        <div className="text-[11px] text-muted-dark dark:text-muted-light font-sans">{emp.country}</div>
+                      )}
                     </td>
 
                     {/* Status Badge */}
@@ -362,27 +468,49 @@ export default function Employees() {
                       {emp.joining_date}
                     </td>
 
-                    {/* Salary */}
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-[13px] text-charcoal-900 dark:text-ivory">
-                      ${Number(emp.salary || 0).toLocaleString()}
+                    {/* Salary & Period */}
+                    <td className="py-3.5 px-4 text-right font-mono text-[13px] text-charcoal-900 dark:text-ivory">
+                      <div className="flex flex-col items-end">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <span className="text-[11px] font-semibold text-muted-dark dark:text-lavender/70 px-1.5 py-0.5 rounded bg-canvas-muted dark:bg-charcoal-700">
+                            {emp.salary_currency || 'INR'}
+                          </span>
+                          <span>
+                            {(emp.salary_currency || 'INR') === 'USD'
+                              ? formatUSD(emp.salary)
+                              : formatINR(emp.salary)}
+                          </span>
+                          <span className="text-[11px] font-normal text-muted">
+                            {emp.salary_period === 'Monthly' ? '/mo' : '/yr'}
+                          </span>
+                        </div>
+                        {emp.salary_period === 'Monthly' && (
+                          <span className="text-[10.5px] font-medium text-teal dark:text-teal/90">
+                            Annualized: {(emp.salary_currency || 'INR') === 'USD'
+                              ? formatUSD(emp.annual_salary || Number(emp.salary || 0) * 12)
+                              : formatINR(emp.annual_salary || Number(emp.salary || 0) * 12)}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Actions Menu */}
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-1.5">
                         <button
-                          onClick={() => setDetailEmployee(emp)}
-                          className="p-1.5 rounded-lg text-muted hover:text-plum-900 dark:hover:text-lime hover:bg-ivory-200 dark:hover:bg-charcoal-700 transition-colors"
-                          title="View detailed employee record"
+                          onClick={() => setTrustProfileEmpId(emp.id)}
+                          className="p-1.5 rounded-lg text-teal hover:text-teal-dark hover:bg-teal/10 transition-colors flex items-center gap-1 text-xs font-bold"
+                          title="View Data Trust Profile & Validation Audit"
                         >
-                          <Eye className="w-4 h-4" />
+                          <ShieldCheck className="w-4 h-4" />
+                          <span className="hidden xl:inline text-2xs font-mono">Trust Profile</span>
                         </button>
                         <button
                           onClick={() => {
                             setEmployeeToEdit(emp);
                             setFormModalOpen(true);
                           }}
-                          className="p-1.5 rounded-lg text-muted hover:text-teal hover:bg-teal/10 transition-colors"
+                          className="p-1.5 rounded-lg text-muted hover:text-charcoal-900 dark:hover:text-ivory hover:bg-ivory-200 dark:hover:bg-charcoal-700 transition-colors"
                           title="Edit employee record"
                         >
                           <Edit2 className="w-4 h-4" />
@@ -423,74 +551,16 @@ export default function Employees() {
         onSuccess={fetchEmployees}
       />
 
-      {/* ── Employee Detail Modal ────────────────────────────── */}
-      <Modal
-        isOpen={!!detailEmployee}
-        onClose={() => setDetailEmployee(null)}
-        title="Employee File Details"
-        subtitle={`System ID: ${detailEmployee?.employee_id || ''}`}
-        maxWidth="max-w-xl"
-      >
-        {detailEmployee && (
-          <div className="space-y-4 text-[13.5px] font-sans">
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-ivory-100 dark:bg-charcoal-700 border border-canvas-border dark:border-charcoal-600">
-              <div className="w-12 h-12 rounded-2xl bg-plum-800 text-lime font-mono text-base font-bold flex items-center justify-center border border-lime/40">
-                {getInitials(detailEmployee.full_name)}
-              </div>
-              <div>
-                <h4 className="font-display font-extrabold text-[17px] text-charcoal-900 dark:text-ivory">
-                  {detailEmployee.full_name}
-                </h4>
-                <p className="text-muted text-[13px]">{detailEmployee.email}</p>
-              </div>
-              <div className="ml-auto">
-                <Badge variant={detailEmployee.status}>{detailEmployee.status}</Badge>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 font-mono">
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Department</span>
-                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">
-                  {detailEmployee.department_name || 'Engineering'}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Designation</span>
-                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">
-                  {detailEmployee.designation}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Contact Phone</span>
-                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">{detailEmployee.phone}</span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Annual Remuneration</span>
-                <span className="text-[13.5px] font-bold text-teal">
-                  ${Number(detailEmployee.salary || 0).toLocaleString()}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Joining Date</span>
-                <span className="text-[13.5px] font-bold text-charcoal dark:text-ivory">{detailEmployee.joining_date}</span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700">
-                <span className="text-[12px] font-semibold text-muted block uppercase tracking-wider mb-0.5">Record Created</span>
-                <span className="text-[13px] text-muted font-medium">
-                  {detailEmployee.created_at ? new Date(detailEmployee.created_at).toLocaleDateString() : 'Initial'}
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-canvas-border dark:border-charcoal-700 flex justify-end">
-              <Button variant="outline" size="sm" onClick={() => setDetailEmployee(null)}>
-                Close Record
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      {/* ── Employee Data Trust Profile Drawer ──────────────── */}
+      <TrustProfileDrawer
+        isOpen={!!trustProfileEmpId}
+        onClose={() => setTrustProfileEmpId(null)}
+        employeeId={trustProfileEmpId}
+        onEditRecord={(emp) => {
+          setEmployeeToEdit(emp);
+          setFormModalOpen(true);
+        }}
+      />
 
       {/* ── Delete Confirmation Dialog ──────────────────────── */}
       <ConfirmationModal
@@ -523,7 +593,7 @@ export default function Employees() {
               Select CSV File to Import
             </p>
             <p className="text-xs text-muted mb-4">
-              Columns: Full Name, Email, Phone, Department, Designation, Joining Date, Salary, Status
+              Columns: Full Name, Email, Phone, Country (optional), Department, Designation, Joining Date, Salary, Currency (optional), Status
             </p>
             <input
               type="file"

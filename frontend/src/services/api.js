@@ -12,6 +12,16 @@ const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (error.response?.status === 401) {
+      if (
+        typeof window !== 'undefined' &&
+        !window.location.pathname.startsWith('/login') &&
+        !error.config?.url?.includes('/auth/me') &&
+        !error.config?.url?.includes('/auth/login')
+      ) {
+        window.location.href = '/login?expired=1';
+      }
+    }
     const errorMsg =
       error.response?.data?.error ||
       error.response?.data?.message ||
@@ -24,76 +34,248 @@ api.interceptors.response.use(
 
 export const authAPI = {
   login: (credentials) => api.post('/auth/login', credentials),
-  register: (data) => api.post('/auth/register', data),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
+  register: (data) => api.post('/auth/register-company', data),
+  registerCompany: (data) => api.post('/auth/register-company', data),
+  registerHR: (data) => api.post('/auth/invite', { ...data, role: 'HR_MANAGER' }),
+  registerEmployee: (data) => api.post('/auth/invite', { ...data, role: 'EMPLOYEE' }),
+  registerAnalyst: (data) => api.post('/auth/invite', { ...data, role: 'HR_MANAGER' }),
+  verifyEmail: (token) => api.post('/auth/verify-email', { token }),
+  requestEmailVerification: (data) => api.post('/auth/resend-verification', data),
+  confirmEmailVerification: (data) => api.post('/auth/verify-email', data),
+  getEmailVerificationStatus: () => api.get('/auth/me'),
+  resendVerification: (email) => api.post('/auth/resend-verification', { email }),
+  forgotPassword: (data) => api.post('/auth/forgot-password', typeof data === 'string' ? { email: data } : data),
+  resetPassword: (data) => api.post('/auth/reset-password', data),
+  validateResetToken: (token) => api.get('/auth/invitation-details', { params: { token } }),
+  getCompanyUsers: () => api.get('/auth/users'),
+  updateUserRole: (id, data) => api.put(`/auth/users/${id}/role`, data),
+  updateUserPermissions: (id, data) => api.put(`/auth/users/${id}/role`, data),
+
+  // Invitations
+  invite: (data) => api.post('/auth/invite', data),
+  getInvitations: (params) => api.get('/auth/invitations', { params }),
+  resendInvitation: (id) => api.post(`/auth/invitations/${id}/resend`),
+  revokeInvitation: (id) => api.post(`/auth/invitations/${id}/revoke`),
+  getInvitationDetails: (token) => api.get('/auth/invitation-details', { params: { token } }),
+  acceptInvitation: (data) => api.post('/auth/accept-invitation', data),
+
+  // Phone & OTP
+  validatePhone: (data) => api.post('/auth/phone/validate', data),
+  sendOtp: (data) => api.post('/auth/phone/send-otp', data),
+  verifyOtp: (data) => api.post('/auth/phone/verify-otp', data),
+};
+
+export const invitationsAPI = {
+  create: (data) => api.post('/auth/invite', data),
+  getAll: (params) => api.get('/auth/invitations', { params }),
+  resend: (id) => api.post(`/auth/invitations/${id}/resend`),
+  revoke: (id) => api.post(`/auth/invitations/${id}/revoke`),
+  getByToken: (token) => api.get(`/auth/invitations/validate/${encodeURIComponent(token)}`),
+  validate: (token) => api.get(`/auth/invitations/validate/${encodeURIComponent(token)}`),
+  accept: (data) => api.post('/auth/accept-invitation', data),
 };
 
 export const employeesAPI = {
   getAll: (params) => api.get('/employees', { params }),
+  getCountries: () => Promise.resolve({ data: { countries: ['US', 'CA', 'GB', 'DE', 'IN', 'FR', 'AU'] } }),
   getById: (id) => api.get(`/employees/${id}`),
   create: (data) => api.post('/employees', data),
   update: (id, data) => api.put(`/employees/${id}`, data),
   delete: (id) => api.delete(`/employees/${id}`),
-  exportCsvUrl: '/api/employees/export',
-  importCsv: (formData) =>
-    api.post('/employees/import', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+  getMyProfile: () => api.get('/employees/me'),
+  getMyQuality: () => api.get('/validation/metrics'),
+  getTrustProfile: (id) => api.get(`/employees/${id}/trust-profile`),
+  getMyTrustProfile: () => api.get('/employees/me/trust-profile'),
+  exportCsvUrl: '/api/employees/export/csv',
+  importCsv: () => Promise.reject(new Error('Import disabled: manual entry only.')),
 };
 
 export const departmentsAPI = {
-  getAll: () => api.get('/departments'),
+  getAll: (params) => api.get('/departments', { params }),
   create: (data) => api.post('/departments', data),
   update: (id, data) => api.put(`/departments/${id}`, data),
   delete: (id) => api.delete(`/departments/${id}`),
 };
 
-export const qualityAPI = {
-  getScores: () => api.get('/quality/scores'),
-  triggerScan: () => api.post('/quality/scan'),
-  getIssues: (params) => api.get('/quality/issues', { params }),
-  resolveIssue: (id, data) => api.put(`/quality/issues/${id}/resolve`, data),
-  getTrends: () => api.get('/quality/trends'),
-  getTargets: () => api.get('/quality/targets'),
-  saveTarget: (data) => api.post('/quality/targets', data),
+export const validationAPI = {
+  getRules: () => api.get('/validation/rules'),
+  triggerRun: (data) => api.post('/validation/run', data || {}),
+  getRuns: (params) => api.get('/validation/runs', { params }),
+  getRunDetails: (id, params) => api.get(`/validation/runs/${id}`, { params }),
+  getMetrics: () => api.get('/validation/metrics'),
+  test: (data) => api.post('/validation/test', data || {}),
+  getStats: () => api.get('/validation/stats'),
 };
 
-export const validationAPI = {
-  test: (data) => api.post('/validate/test', data),
-  getStats: () => api.get('/validate/stats'),
+export const defectsAPI = {
+  getAll: (params) => api.get('/defects', { params }),
+  getById: (id) => api.get(`/defects/${id}`),
+  updateStatus: (id, data) => api.put(`/defects/${id}/status`, data),
+  revalidate: (id) => api.post(`/defects/${id}/revalidate`),
+  assign: (id, data) => api.put(`/defects/${id}/assign`, data),
+};
+
+export const qualityAPI = {
+  getScores: () => api.get('/validation/metrics'),
+  triggerScan: (data) => api.post('/validation/run', data || {}),
+  getIssues: (params) => api.get('/defects', { params }),
+  resolveIssue: (id) => api.post(`/defects/${id}/revalidate`),
+  assignIssue: (id, data) => api.put(`/defects/${id}/assign`, data),
+  getTeamAssignees: () => api.get('/employees').then(res => ({ data: { assignees: res.data.employees || [] } })),
+  getTrends: () => api.get('/validation/metrics'),
+  getTargets: () => Promise.resolve({ data: { targets: [] } }),
+  saveTarget: (data) => Promise.resolve({ data }),
+};
+
+export const payrollAPI = {
+  getComponents: () => api.get('/payroll/components'),
+  createComponent: (data) => api.post('/payroll/components', data),
+  deleteComponent: (id) => api.delete(`/payroll/components/${id}`),
+  getPeriods: () => api.get('/payroll/periods'),
+  createPeriod: (data) => api.post('/payroll/periods', data),
+  getPeriodDetails: (id) => api.get(`/payroll/periods/${id}`),
+  calculatePeriod: (id) => api.post(`/payroll/periods/${id}/calculate`),
+  transitionPeriod: (id, target_status) => api.post(`/payroll/periods/${id}/transition`, { target_status }),
+  addAdjustment: (entryId, data) => api.post(`/payroll/entries/${entryId}/adjustments`, data),
+  recordPayment: (entryId, data) => api.post(`/payroll/entries/${entryId}/payment`, data),
+  getPayslips: (params) => api.get('/payroll/payslips', { params }),
+  getPayslip: (id) => api.get(`/payroll/payslips/${id}`),
+  getMyPayslips: () => api.get('/payroll/payslips'),
+  getAllPeriods: () => api.get('/payroll/periods'),
+  calculatePayroll: (periodId) => api.post(`/payroll/periods/${periodId}/calculate`),
+  getPeriodSummary: (periodId) => api.get(`/payroll/periods/${periodId}`),
+  getPeriodRecords: (periodId) => api.get(`/payroll/periods/${periodId}`),
+  updatePaymentStatus: (entryId, status) => api.post(`/payroll/entries/${entryId}/payment`, { status }),
+
+  // Helpers for Payroll dashboard
+  getRecords: (params) => {
+    if (params?.period_id) {
+      return api.get(`/payroll/periods/${params.period_id}`).then((res) => ({
+        data: {
+          records: res.data.entries || [],
+          total: res.data.entries?.length || 0,
+        },
+      }));
+    }
+    return Promise.resolve({ data: { records: [], total: 0 } });
+  },
+  getSummary: (params) => {
+    if (params?.period_id) {
+      return api.get(`/payroll/periods/${params.period_id}`).then((res) => ({
+        data: res.data.period,
+      }));
+    }
+    return Promise.resolve({ data: {} });
+  },
+  generateRecords: ({ period_id }) => api.post(`/payroll/periods/${period_id}/calculate`),
+  submitRecord: (id) => api.post(`/payroll/entries/${id}/status`, { status: 'submitted' }),
+  approveRecord: (id) => api.post(`/payroll/entries/${id}/status`, { status: 'approved' }),
+  finalizeRecord: (id) => api.post(`/payroll/entries/${id}/status`, { status: 'finalized' }),
+  approveAllInPeriod: (periodId) => api.post(`/payroll/periods/${periodId}/transition`, { target_status: 'approved' }),
+  finalizeAllInPeriod: (periodId) => api.post(`/payroll/periods/${periodId}/transition`, { target_status: 'finalized' }),
+  updateRecord: (id, data) => api.put(`/payroll/entries/${id}`, data),
+  deleteRecord: (id) => api.delete(`/payroll/entries/${id}`),
+  confirmPayment: (id, data) => api.post(`/payroll/entries/${id}/payment`, {
+    status: 'paid',
+    reference: data.payment_reference,
+  }),
+  downloadPayslipUrl: (id) => `/api/payroll/payslips/${id}`,
 };
 
 export const tqmAPI = {
   getOverview: () => api.get('/tqm/overview'),
   getPareto: () => api.get('/tqm/pareto'),
-  getImprovement: () => api.get('/tqm/improvement'),
+  getImprovement: () => api.get('/tqm/initiatives'),
   getPdca: () => api.get('/tqm/pdca'),
+  createPdca: (data) => api.post('/tqm/pdca', data),
+  updatePdca: (id, data) => api.put(`/tqm/pdca/${id}`, data),
   getFishbone: () => api.get('/tqm/fishbone'),
-  addFishboneCause: (data) => api.post('/tqm/fishbone', data),
-  deleteFishboneCause: (id) => api.delete(`/tqm/fishbone/${id}`),
-  saveFishboneConclusion: (data) => api.post('/tqm/fishbone/conclusion', data),
+  createFishbone: (data) => api.post('/tqm/fishbone', data),
+  addFishboneCause: (data) => {
+    const analysisId = data.analysis_id || 1;
+    return api.post(`/tqm/fishbone/${analysisId}/causes`, data);
+  },
+  deleteFishboneCause: (causeId) => api.delete(`/tqm/fishbone/causes/${causeId}`),
+  saveFishboneConclusion: (data) => api.post('/tqm/fishbone/conclusion', typeof data === 'string' ? { conclusion: data } : data),
   getInitiatives: (params) => api.get('/tqm/initiatives', { params }),
   createInitiative: (data) => api.post('/tqm/initiatives', data),
   updateInitiative: (id, data) => api.put(`/tqm/initiatives/${id}`, data),
   deleteInitiative: (id) => api.delete(`/tqm/initiatives/${id}`),
+  addInitiativeAction: (initId, data) => api.post(`/tqm/initiatives/${initId}/actions`, data),
 };
 
 export const auditAPI = {
-  getLogs: (params) => api.get('/audit/logs', { params }),
+  getLogs: (params) => api.get('/audit', { params }),
+  getTrail: (params) => api.get('/audit', { params }),
+  getEvents: (params) => api.get('/audit', { params }),
+  getHealth: () => api.get('/audit/health'),
+  logClientEvent: (data) => api.post('/audit/client-event', data),
+};
+
+export const correctionsAPI = {
+  getAll: (params) => api.get('/corrections', { params }),
+  submit: (data) => api.post('/corrections', data),
+  review: (id, data) => api.post(`/corrections/${id}/review`, data),
+  cancel: (id) => api.post(`/corrections/${id}/cancel`),
+  delete: (id) => api.delete(`/corrections/${id}`),
 };
 
 export const reportsAPI = {
   getSummary: () => api.get('/reports/summary'),
-  getDeptDistribution: () => api.get('/reports/department-distribution'),
-  getQualityAnalysis: () => api.get('/reports/quality-analysis'),
+  getWorkforceSummary: () => api.get('/reports/summary'),
+  getQualitySummary: () => api.get('/reports/summary'),
+  getQualityAnalysis: () => api.get('/validation/metrics'),
+  getPayrollSummary: () => api.get('/reports/summary'),
+  getDeptDistribution: () => api.get('/reports/dept-distribution'),
   getAuditActivity: () => api.get('/reports/audit-activity'),
   getReachTrend: () => api.get('/reports/reach-trend'),
+  getDailyActivity: (params) => api.get('/reports/daily-activity', { params }),
+  exportEmployeesCsvUrl: '/api/employees/export/csv',
+};
+
+export const notificationsAPI = {
+  getAll: () => api.get('/notifications'),
+  markRead: (id) => api.post(`/notifications/${id}/read`),
+  markAllRead: () => api.post('/notifications/read-all'),
+};
+
+export const companyAPI = {
+  get: () => api.get('/company'),
+  update: (data) => api.put('/company', data),
 };
 
 export const settingsAPI = {
   getSettings: () => api.get('/settings'),
   updateSettings: (data) => api.put('/settings', data),
+  getCompanySettings: () => api.get('/company'),
+  updateCompanySettings: (data) => api.put('/company', data),
+  getDepartments: () => api.get('/departments'),
+};
+
+export const approvalsAPI = {
+  getAll: (params) => api.get('/approvals', { params }),
+  getById: (id) => api.get(`/approvals/${id}`),
+  approve: (id, data) => api.post(`/approvals/${id}/approve`, data || {}),
+  reject: (id, data) => api.post(`/approvals/${id}/reject`, data || {}),
+  requestChanges: (id, data) => api.post(`/approvals/${id}/request-changes`, data || {}),
+  getStats: () => api.get('/approvals/stats'),
+  getPolicies: () => api.get('/approvals/policies'),
+  updatePolicies: (data) => api.put('/approvals/policies', data),
+};
+
+export const superAdminAPI = {
+  getStats: () => api.get('/super-admin/stats'),
+  getCompanies: (params) => api.get('/super-admin/companies', { params }),
+  getCompany: (id) => api.get(`/super-admin/companies/${id}`),
+  approveCompany: (id, data) => api.post(`/super-admin/companies/${id}/approve`, data || {}),
+  rejectCompany: (id, data) => api.post(`/super-admin/companies/${id}/reject`, data || {}),
+  updateCompanyStatus: (id, data) => api.put(`/super-admin/companies/${id}/status`, data),
+  getActivity: (params) => api.get('/super-admin/activity', { params }),
+  getAudit: (params) => api.get('/super-admin/activity', { params }),
+  getOverview: () => api.get('/super-admin/stats'),
+  getAudits: () => api.get('/super-admin/activity'),
 };
 
 export default api;

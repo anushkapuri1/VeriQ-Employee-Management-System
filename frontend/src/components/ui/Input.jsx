@@ -24,16 +24,16 @@ export default function Input({
       {label && (
         <label
           htmlFor={inputId}
-          className="block text-[13.5px] font-semibold tracking-wide text-charcoal-700 dark:text-ivory-200"
+          className="block text-xs sm:text-[13px] font-semibold tracking-wide text-brand-text dark:text-brandDark-text"
         >
           {label}
-          {required && <span className="text-coral ml-1 font-bold">*</span>}
+          {required && <span className="text-status-error ml-1 font-bold">*</span>}
         </label>
       )}
 
       <div className="relative rounded-xl">
         {Icon && (
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-brand-text-secondary">
             <Icon className="w-4 h-4" />
           </div>
         )}
@@ -47,18 +47,20 @@ export default function Input({
           placeholder={placeholder}
           disabled={disabled}
           className={`form-input ${Icon ? 'pl-10' : ''} ${error ? 'form-input-error' : ''} ${
-            mono ? 'font-mono text-[13.5px]' : 'text-[14px]'
+            mono ? 'font-mono text-xs' : 'text-xs sm:text-sm'
           } ${className}`}
           {...props}
         />
       </div>
 
       {error ? (
-        <p className="text-[12.5px] font-medium text-coral flex items-center gap-1 animate-fade-in">
+        <p className="text-xs font-medium text-status-error flex items-center gap-1 animate-fade-in">
           {error}
         </p>
       ) : helperText ? (
-        <p className="text-[12.5px] text-muted dark:text-muted-light">{helperText}</p>
+        <p className="text-[11.5px] text-brand-text-secondary dark:text-brandDark-text-secondary">
+          {helperText}
+        </p>
       ) : null}
     </div>
   );

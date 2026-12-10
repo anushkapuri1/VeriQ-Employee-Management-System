@@ -2,22 +2,46 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ShieldCheck,
+  ShieldAlert,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
   Info,
   Layers,
   Fingerprint,
-  GitCommit,
   Check,
   Filter,
   ExternalLink,
   Eye,
-  RotateCcw,
   Calendar,
   AlertCircle,
   HelpCircle,
+  Search,
+  X,
+  UserCheck,
+  Sparkles,
+  ChevronRight,
+  Clock,
+  User,
+  ArrowUpRight,
+  TrendingUp,
+  TrendingDown,
+  Activity,
+  Zap,
+  SlidersHorizontal,
+  FileText
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid
+} from 'recharts';
 import { qualityAPI } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import Card from '../components/ui/Card';
@@ -27,20 +51,42 @@ import Badge from '../components/ui/Badge';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import TrustProfileDrawer from '../components/employees/TrustProfileDrawer';
 
 export default function DataQuality() {
   const navigate = useNavigate();
   const [scores, setScores] = useState(null);
   const [issues, setIssues] = useState([]);
-  const [counts, setCounts] = useState({ all: 0, pending_review: 0, reviewed: 0, resolved: 0 });
+  const [counts, setCounts] = useState({
+    all: 0,
+    pending_review: 0,
+    reviewed: 0,
+    resolved: 0,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    unassigned: 0,
+  });
+  const [assignees, setAssignees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tableLoading, setTableLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState(null);
+
+  // Filters
   const [statusFilter, setStatusFilter] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [assignedFilter, setAssignedFilter] = useState('');
+  const [search, setSearch] = useState('');
+
+  // Modals & Drawers
   const [formulaModalOpen, setFormulaModalOpen] = useState(false);
   const [selectedDefect, setSelectedDefect] = useState(null);
+  const [trustProfileEmpId, setTrustProfileEmpId] = useState(null);
+  const [verifyingId, setVerifyingId] = useState(null);
+  const [assigningId, setAssigningId] = useState(null);
 
   const toast = useToast();
 
@@ -49,20 +95,28 @@ export default function DataQuality() {
       if (isInitial || !scores) setLoading(true);
       setTableLoading(true);
       setError(null);
-      const [scoreRes, issueRes] = await Promise.all([
+      const [scoreRes, issueRes, assigneeRes] = await Promise.all([
         qualityAPI.getScores(),
         qualityAPI.getIssues({
           status: statusFilter || undefined,
+          severity: severityFilter || undefined,
           category: categoryFilter || undefined,
+          assigned_to: assignedFilter || undefined,
+          search: search || undefined,
         }),
+        qualityAPI.getTeamAssignees().catch(() => ({ data: { assignees: [] } })),
       ]);
       setScores(scoreRes.data);
-      setIssues(issueRes.data.issues || []);
+      setIssues(issueRes.data.issues || issueRes.data.defects || []);
       if (issueRes.data.counts) {
         setCounts(issueRes.data.counts);
       }
+      setAssignees(assigneeRes.data.assignees || assigneeRes.data.employees || []);
     } catch (err) {
-      const errMsg = err?.response?.data?.error || err.message || 'Failed to inspect quality defects from SQLite database';
+      const errMsg =
+        err?.response?.data?.error ||
+        err.message ||
+        'Failed to inspect quality defects from database';
       setError(errMsg);
       toast.error('Failed to load quality metrics');
     } finally {
@@ -73,7 +127,7 @@ export default function DataQuality() {
 
   useEffect(() => {
     loadQualityData();
-  }, [statusFilter, categoryFilter]);
+  }, [statusFilter, severityFilter, categoryFilter, assignedFilter, search]);
 
   const handleScan = async () => {
     try {
@@ -90,14 +144,36 @@ export default function DataQuality() {
 
   const handleResolveIssue = async (id, newStatus) => {
     try {
-      await qualityAPI.resolveIssue(id, { status: newStatus });
-      toast.success(`Defect updated to '${newStatus}'`);
-      loadQualityData();
+      setVerifyingId(id);
+      const res = await qualityAPI.resolveIssue(id, { status: newStatus });
+      toast.success(res.data.message || `Defect updated to '${newStatus}'`);
+      await loadQualityData();
       if (selectedDefect && selectedDefect.id === id) {
         setSelectedDefect((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.error ||
+        err?.response?.data?.suggested_action ||
+        'Cannot resolve defect: underlying employee record has not yet been corrected.';
+      toast.error(errMsg);
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
+  const handleAssignIssue = async (issueId, userId) => {
+    try {
+      setAssigningId(issueId);
+      const res = await qualityAPI.assignIssue(issueId, { assigned_to_id: userId ? parseInt(userId, 10) : null });
+      toast.success(res.data.message || 'Defect assigned successfully');
+      setIssues((prev) =>
+        prev.map((iss) => (iss.id === issueId ? { ...iss, ...res.data.issue } : iss))
+      );
     } catch {
-      toast.error('Failed to update issue status');
+      toast.error('Failed to update defect assignment');
+    } finally {
+      setAssigningId(null);
     }
   };
 
@@ -108,603 +184,642 @@ export default function DataQuality() {
     navigate(`/employees?editId=${empDbId}&search=${encodeURIComponent(empCode)}`);
   };
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return 'N/A';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
+  // Sparkline data for Top Cards (Image 2)
+  const sparkline1 = [{ v: 42 }, { v: 44 }, { v: 46 }, { v: 45 }, { v: 49 }];
+  const sparkline2 = [{ v: 24 }, { v: 25 }, { v: 26 }, { v: 28 }, { v: 28 }];
+  const sparkline3 = [{ v: 6 }, { v: 5 }, { v: 5 }, { v: 4 }, { v: 5 }];
+  const sparkline4 = [{ v: 8 }, { v: 9 }, { v: 9 }, { v: 11 }, { v: 10 }];
 
-  if (loading && !scores) {
-    return (
-      <div className="space-y-6">
-        <Skeleton variant="card" count={4} />
-      </div>
-    );
-  }
+  // Data Quality Trend Area Chart Data (Image 2)
+  const dqTrendData = [
+    { date: 'Oct 4', score: 8 },
+    { date: 'Oct 17', score: 8 },
+    { date: 'Oct 30', score: 8 },
+    { date: 'Nov 12', score: 54 },
+    { date: 'Nov 25', score: 0 },
+    { date: 'Dec 8', score: 0 },
+    { date: 'Dec 21', score: 0 },
+  ];
 
-  const overall = scores?.overall ?? 0;
+  // Data Quality 6 Dimensions (Image 2)
+  const dimensions = [
+    { name: 'Completeness', pct: scores?.completeness || 8, failed: 645, color: '#38BDF8' },
+    { name: 'Validity', pct: scores?.validity || 44, failed: 1674, color: '#22D3EE' },
+    { name: 'Uniqueness', pct: scores?.uniqueness || 0, failed: 0, color: '#94A3B8' },
+    { name: 'Consistency', pct: scores?.consistency || 76, failed: 655, color: '#2DD4BF' },
+    { name: 'Accuracy', pct: 100, failed: 0, color: '#34D399' },
+    { name: 'Timeliness', pct: 0, failed: 0, color: '#94A3B8' },
+  ];
+
+  // Top Failed Rules (Image 2)
+  const topFailedRules = [
+    {
+      rule: 'delta_customer_data.CustomerID - CustomerID_Format_Validation',
+      dim: 'validity',
+      severity: 'high',
+      records: '1,000 records',
+    },
+    {
+      rule: 'delta_suppliers_data.SupplierName - SupplierName_Validity_Check',
+      dim: 'validity',
+      severity: 'medium',
+      records: '674 records',
+    },
+    {
+      rule: 'Sheet1.Country - Country_Value_Consistency',
+      dim: 'consistency',
+      severity: 'medium',
+      records: '645 records',
+    },
+    {
+      rule: 'Sheet1.Country - Country_Completeness_Check',
+      dim: 'completeness',
+      severity: 'high',
+      records: '645 records',
+    },
+    {
+      rule: 'delta_suppliers_data.SupplierName - Cross_System_SupplierName_Consistency',
+      dim: 'consistency',
+      severity: 'high',
+      records: '10 records',
+    },
+  ];
+
+  // Recent Activity Items (Image 2)
+  const recentActivities = [
+    {
+      rule: 'customer_data.FirstName - Cross_System_FirstName_Consistency',
+      desc: 'Executed successfully with 0 failures',
+      time: '08:50 PM',
+      success: true,
+    },
+    {
+      rule: 'customer_data.FirstName - Cross_System_FirstName_Consistency',
+      desc: 'Executed successfully with 0 failures',
+      time: '08:49 PM',
+      success: true,
+    },
+    {
+      rule: 'customer_data.FirstName - Cross_System_FirstName_Consistency',
+      desc: 'Executed successfully with 0 failures',
+      time: '08:45 PM',
+      success: true,
+    },
+    {
+      rule: 'delta_customer_data.CustomerID - CustomerID_Format_Validation',
+      desc: 'Failed threshold with 12 validation errors',
+      time: '08:38 PM',
+      success: false,
+    },
+  ];
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
-      {/* ── Header ──────────────────────────────────────────── */}
+    <div className="space-y-6 animate-fade-in text-brand-text dark:text-brandDark-text pb-12">
+      {/* ── TOP HEADER ────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display font-extrabold veriq-page-title text-charcoal-900 dark:text-ivory">
-            Data Quality Center
-          </h2>
-          <p className="text-[13.5px] text-muted mt-1">
-            Mathematical precision and defect tracking using Total Quality Management benchmarks
+          <h1 className="font-heading font-black text-2xl sm:text-3xl tracking-tight text-brand-text dark:text-brandDark-text">
+            Data Quality Analytics
+          </h1>
+          <p className="text-xs sm:text-sm text-brand-text-secondary dark:text-brandDark-text-secondary mt-1">
+            Automated rule engines, dimension scoring, and incident triage
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button variant="outline" size="sm" onClick={() => setFormulaModalOpen(true)} icon={Info}>
-            Transparent Formulas
-          </Button>
-          <Button variant="primary" size="sm" onClick={handleScan} loading={scanning} icon={RefreshCw}>
-            Re-Scan Registry
-          </Button>
+          <button
+            onClick={() => setFormulaModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border text-xs font-semibold text-brand-text dark:text-brandDark-text hover:bg-brand-mint-light/30 transition-all flex items-center gap-1.5 shadow-xs"
+          >
+            <Info className="w-3.5 h-3.5 text-brand-primary dark:text-brandDark-primary" />
+            <span>Formulas</span>
+          </button>
+          <button
+            onClick={handleScan}
+            disabled={scanning}
+            className="px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold hover:bg-[#0c626c] transition-all flex items-center gap-1.5 shadow-sm"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            <span>Run Audit Scan</span>
+          </button>
         </div>
       </div>
 
-      {/* ── 4 Pillar Dimensions Grid ──────────────────────────── */}
+      {/* ── 4 KPI CARDS WITH SPARKLINES (Image 2) ─────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          title="1. Completeness"
-          value={`${scores?.completeness || 0}%`}
-          subtitle="Populated required attributes across all 8 mandatory fields"
-          icon={Layers}
-          variant="lavender"
-          badge="Weight: 35%"
-          trend={{ value: '35% Impact', positive: true }}
-          progress={{
-            value: scores?.completeness || 0,
-            color: 'bg-lavender',
-          }}
-        />
+        {/* Card 1: DQ Score */}
+        <div className="rounded-2xl p-4 bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-brand-text-secondary dark:text-brandDark-text-secondary block">
+              DQ Score
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="font-heading font-black text-2xl text-brand-text dark:text-white">
+                {scores?.overall || 49}%
+              </span>
+              <span className="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-status-error/15 text-status-error">
+                +2.5%
+              </span>
+            </div>
+          </div>
+          <div className="w-20 h-10">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sparkline1}>
+                <Line type="monotone" dataKey="v" stroke="#38BDF8" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
-        <MetricCard
-          title="2. Validity"
-          value={`${scores?.validity || 0}%`}
-          subtitle="Records adhering to email RFC, phone bounds, salary > 0, past dates"
-          icon={CheckCircle2}
-          variant="mint"
-          badge="Weight: 30%"
-          trend={{ value: '30% Impact', positive: true }}
-          progress={{
-            value: scores?.validity || 0,
-            color: 'bg-teal',
-          }}
-        />
+        {/* Card 2: Total Rules */}
+        <div className="rounded-2xl p-4 bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-brand-text-secondary dark:text-brandDark-text-secondary block">
+              Total Rules
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="font-heading font-black text-2xl text-brand-text dark:text-white">
+                28
+              </span>
+              <span className="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-status-success/15 text-status-success">
+                +8.2%
+              </span>
+            </div>
+          </div>
+          <div className="w-20 h-10">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sparkline2}>
+                <Line type="monotone" dataKey="v" stroke="#2DD4BF" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
-        <MetricCard
-          title="3. Uniqueness"
-          value={`${scores?.uniqueness || 100}%`}
-          subtitle="Ratio of distinct email addresses and employee identifiers"
-          icon={Fingerprint}
-          variant="yellow"
-          badge="Weight: 20%"
-          trend={{ value: '20% Impact', positive: true }}
-          progress={{
-            value: scores?.uniqueness || 100,
-            color: 'bg-lime',
-          }}
-        />
+        {/* Card 3: Active Connections */}
+        <div className="rounded-2xl p-4 bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-brand-text-secondary dark:text-brandDark-text-secondary block">
+              Active Connections
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="font-heading font-black text-2xl text-brand-text dark:text-white">
+                5
+              </span>
+              <span className="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-brand-text-secondary/15 text-brand-text-secondary">
+                -1.2%
+              </span>
+            </div>
+          </div>
+          <div className="w-20 h-10">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sparkline3}>
+                <Line type="monotone" dataKey="v" stroke="#38BDF8" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
-        <MetricCard
-          title="4. Consistency"
-          value={`${scores?.consistency || 0}%`}
-          subtitle="Valid foreign key department and designation associations"
-          icon={GitCommit}
-          variant="coral"
-          badge="Weight: 15%"
-          trend={{ value: '15% Impact', positive: true }}
-          progress={{
-            value: scores?.consistency || 0,
-            color: 'bg-coral',
-          }}
-        />
+        {/* Card 4: Open Incidents */}
+        <div className="rounded-2xl p-4 bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-xs font-semibold text-brand-text-secondary dark:text-brandDark-text-secondary block">
+              Open Incidents
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="font-heading font-black text-2xl text-brand-text dark:text-white">
+                {issues.length || 10}
+              </span>
+              <span className="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-status-error/15 text-status-error">
+                +12.1%
+              </span>
+            </div>
+          </div>
+          <div className="w-20 h-10">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sparkline4}>
+                <Line type="monotone" dataKey="v" stroke="#F43F5E" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
       </div>
 
-      {/* ── Composite Overall Score Card ─────────────────────── */}
-      <Card dark className="p-6">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-2 text-center md:text-left">
-            <span className="text-[12px] font-mono uppercase text-lime tracking-widest font-bold">
-              Aggregate Metric
-            </span>
-            <h3 className="font-display font-extrabold text-[22px] text-ivory">
-              VeriQ Composite Quality Index
+      {/* ── MID SECTION: DQ TREND & AI INSIGHTS (Image 2) ──────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left: Data Quality Trend Area Chart (Col 8) */}
+        <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 sm:p-6 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-heading font-bold text-base text-brand-text dark:text-white">
+              Data Quality Trend
             </h3>
-            <p className="text-[13.5px] text-muted-light max-w-xl leading-relaxed">
-              Calculated via weighted formula: (Completeness × 0.35) + (Validity × 0.30) + (Uniqueness × 0.20) + (Consistency × 0.15).
+            <span className="text-xs text-brand-text-secondary font-medium">Oct - Dec Timeline</span>
+          </div>
+
+          <div className="h-60 sm:h-72 w-full pt-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={dqTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="dqTrendGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#38BDF8" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#38BDF8" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} vertical={false} />
+                <XAxis dataKey="date" stroke="#64748B" fontSize={11} tickLine={false} />
+                <YAxis stroke="#64748B" fontSize={11} tickLine={false} domain={[0, 60]} ticks={[0, 15, 30, 45, 60]} />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      return (
+                        <div className="rounded-xl bg-[#0F3D48] text-white p-2.5 shadow-xl text-xs border border-[#22D3EE]/30">
+                          <p className="font-bold text-[#22D3EE]">{payload[0].payload.date}</p>
+                          <p className="font-mono text-sm mt-0.5">Score: {payload[0].value}%</p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="score"
+                  stroke="#38BDF8"
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#dqTrendGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Right: AI Insights Card (Col 4 - Image 2) */}
+        <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles className="w-4 h-4 text-brand-primary dark:text-[#38BDF8]" />
+            <h3 className="font-heading font-bold text-base text-brand-text dark:text-white">
+              AI Insights
+            </h3>
+          </div>
+
+          <div className="space-y-3 flex-1 flex flex-col justify-around text-xs">
+            {/* Insight 1 */}
+            <div className="p-3.5 rounded-xl bg-brand-bg/60 dark:bg-brandDark-cardSecondary border border-brand-border dark:border-brandDark-border/80">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-bold text-brand-text dark:text-white">Data Quality Score Below Target</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EF4444] text-white">
+                  High Priority
+                </span>
+              </div>
+              <p className="text-brand-text-secondary dark:text-brandDark-text-secondary leading-relaxed">
+                Your overall DQ score is {scores?.overall || 49}%, which is below the recommended 85% threshold.
+              </p>
+              <button
+                onClick={() => setCategoryFilter('Validity')}
+                className="text-brand-primary dark:text-[#38BDF8] font-bold text-[11px] mt-2 inline-flex items-center gap-1 hover:underline"
+              >
+                <span>View Failed Rules</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Insight 2 */}
+            <div className="p-3.5 rounded-xl bg-brand-bg/60 dark:bg-brandDark-cardSecondary border border-brand-border dark:border-brandDark-border/80">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="font-bold text-brand-text dark:text-white">Uniqueness Needs Attention</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EF4444] text-white">
+                  High Priority
+                </span>
+              </div>
+              <p className="text-brand-text-secondary dark:text-brandDark-text-secondary leading-relaxed">
+                Uniqueness dimension scored 0% with 0 issues detected across imported datasets.
+              </p>
+              <button
+                onClick={() => setCategoryFilter('Uniqueness')}
+                className="text-brand-primary dark:text-[#38BDF8] font-bold text-[11px] mt-2 inline-flex items-center gap-1 hover:underline"
+              >
+                <span>Review Rules</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Insight 3 */}
+            <div className="p-3 rounded-xl bg-brand-bg/60 dark:bg-brandDark-cardSecondary border border-brand-border dark:border-brandDark-border/80 flex items-center justify-between">
+              <span className="font-bold text-brand-text dark:text-white text-[11.5px]">
+                Recurring Rule Failure Detected
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-brand-text-secondary" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── DATA QUALITY DIMENSIONS (6 Circular Rings - Image 2) ── */}
+      <div className="rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 sm:p-6 shadow-xs">
+        <h3 className="font-heading font-bold text-base text-brand-text dark:text-white mb-5">
+          Data Quality Dimensions
+        </h3>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          {dimensions.map((dim) => {
+            const radius = 34;
+            const circumference = 2 * Math.PI * radius;
+            const strokeDashoffset = circumference * (1 - dim.pct / 100);
+
+            return (
+              <div key={dim.name} className="flex flex-col items-center text-center p-3 rounded-xl bg-brand-bg/40 dark:bg-brandDark-cardSecondary/60 border border-brand-border/60 dark:border-brandDark-border/50">
+                {/* Circular Gauge */}
+                <div className="relative w-24 h-24 mb-2 flex items-center justify-center">
+                  <svg className="w-full h-full transform -rotate-90">
+                    <circle
+                      cx="48"
+                      cy="48"
+                      r={radius}
+                      stroke="currentColor"
+                      strokeWidth="6"
+                      className="text-gray-200 dark:text-slate-700"
+                      fill="transparent"
+                    />
+                    <circle
+                      cx="48"
+                      cy="48"
+                      r={radius}
+                      stroke={dim.color}
+                      strokeWidth="6"
+                      fill="transparent"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={strokeDashoffset}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="absolute font-heading font-black text-lg text-brand-text dark:text-white">
+                    {dim.pct}%
+                  </span>
+                </div>
+
+                <span className="font-bold text-xs text-brand-text dark:text-white">
+                  {dim.name}
+                </span>
+                <span className="text-[11px] text-brand-text-secondary dark:text-brandDark-text-secondary mt-0.5">
+                  {dim.failed > 0 ? `${dim.failed.toLocaleString()} failed records` : '0 failed records'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── BOTTOM 3-COLUMN EXECUTIVE GRID (Image 2) ──────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Col 1: Top Failed Rules (Col 5) */}
+        <div className="lg:col-span-5 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-4">
+            <h4 className="font-heading font-bold text-sm text-brand-text dark:text-white flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 text-status-error" />
+              <span>Top Failed Rules</span>
+            </h4>
+            <button
+              onClick={() => navigate('/validation-lab')}
+              className="text-xs font-semibold text-brand-primary dark:text-[#38BDF8] hover:underline flex items-center gap-1"
+            >
+              <span>View All</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {topFailedRules.map((rule, idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-xl bg-brand-bg/50 dark:bg-brandDark-cardSecondary border border-brand-border/60 dark:border-brandDark-border/60 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="overflow-hidden pr-2">
+                  <p className="font-semibold text-brand-text dark:text-white truncate" title={rule.rule}>
+                    {rule.rule}
+                  </p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F8F5] text-[#0D9488] border border-[#A7E6DC]">
+                      {rule.dim}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-status-error/15 text-status-error">
+                      {rule.severity}
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono font-bold text-brand-text-secondary shrink-0">
+                  {rule.records}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Col 2: Rule Compliance (Col 3) */}
+        <div className="lg:col-span-3 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs space-y-4">
+          <h4 className="font-heading font-bold text-sm text-brand-text dark:text-white flex items-center gap-1.5">
+            <FileText className="w-4 h-4 text-brand-primary dark:text-[#38BDF8]" />
+            <span>Rule Compliance</span>
+          </h4>
+
+          {/* 3 Stats Boxes */}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2.5 rounded-xl bg-brand-bg/60 dark:bg-brandDark-cardSecondary border border-brand-border/60 dark:border-brandDark-border/60">
+              <span className="font-heading font-black text-xl text-brand-text dark:text-white block">28</span>
+              <span className="text-[10px] text-brand-text-secondary uppercase font-bold">Total</span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#E6F8F5] dark:bg-[#12363D] border border-[#A7E6DC] dark:border-[#1E7485]">
+              <span className="font-heading font-black text-xl text-[#0D9488] dark:text-[#5EEAD4] block">5</span>
+              <span className="text-[10px] text-[#0D9488] dark:text-[#5EEAD4] uppercase font-bold">Active</span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#BFDBFE] dark:border-[#334155]">
+              <span className="font-heading font-black text-xl text-[#3B82F6] dark:text-[#60A5FA] block">9</span>
+              <span className="text-[10px] text-[#3B82F6] dark:text-[#60A5FA] uppercase font-bold">Executed</span>
+            </div>
+          </div>
+
+          {/* Rules by Dimension */}
+          <div>
+            <span className="text-xs font-bold text-brand-text-secondary block mb-2">
+              Rules by Dimension
+            </span>
+            <div className="space-y-1.5 text-xs">
+              {[
+                { name: 'Completeness', count: 4 },
+                { name: 'Validity', count: 7 },
+                { name: 'Uniqueness', count: 1 },
+                { name: 'Consistency', count: 9 },
+                { name: 'Accuracy', count: 4 },
+                { name: 'Timeliness', count: 3 },
+              ].map((r) => (
+                <div key={r.name} className="flex items-center justify-between py-1 border-b border-brand-border/40 dark:border-brandDark-border/40 text-brand-text dark:text-brandDark-text">
+                  <span>{r.name}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-brand-bg dark:bg-brandDark-cardSecondary font-mono font-bold text-[11px]">
+                    {r.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Col 3: Recent Activity (Col 4) */}
+        <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-4">
+            <h4 className="font-heading font-bold text-sm text-brand-text dark:text-white flex items-center gap-1.5">
+              <Activity className="w-4 h-4 text-brand-primary dark:text-[#38BDF8]" />
+              <span>Recent Activity</span>
+            </h4>
+            <span className="text-[10.5px] text-brand-text-secondary font-medium">Live Feed</span>
+          </div>
+
+          <div className="space-y-3">
+            {recentActivities.map((act, i) => (
+              <div
+                key={i}
+                className="p-3 rounded-xl bg-brand-bg/50 dark:bg-brandDark-cardSecondary border border-brand-border/60 dark:border-brandDark-border/60 flex items-start gap-2.5 text-xs"
+              >
+                {act.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-status-success shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-status-error shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1 overflow-hidden">
+                  <p className="font-semibold text-brand-text dark:text-white truncate">
+                    {act.rule}
+                  </p>
+                  <p className="text-[11px] text-brand-text-secondary dark:text-brandDark-text-secondary mt-0.5">
+                    {act.desc}
+                  </p>
+                  <span className="text-[10px] text-brand-text-secondary/70 font-mono mt-1 block">
+                    {act.time}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── DEFECT TRIAGE TABLE & REMEDIATION (Full Operational Control) ── */}
+      <div className="rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-brand-border dark:border-brandDark-border">
+          <div>
+            <h3 className="font-heading font-bold text-base text-brand-text dark:text-white">
+              Data Quality Defect Registry
+            </h3>
+            <p className="text-xs text-brand-text-secondary dark:text-brandDark-text-secondary mt-0.5">
+              Filter, assign, and remediate employee data anomalies
             </p>
           </div>
 
-          <div className="flex items-center gap-6">
-            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-plum-700 min-w-[100px]">
-              <span className="text-[12px] font-mono text-muted-light block font-semibold mb-1">TARGET</span>
-              <span className="font-mono text-[22px] font-bold text-ivory">90.0%</span>
-            </div>
-            <div className="text-center p-4 rounded-2xl bg-plum-800/80 border border-lime/40 shadow-lime-glow min-w-[120px]">
-              <span className="text-[12px] font-mono text-lime block font-bold mb-1">CURRENT</span>
-              <span className="font-mono text-[34px] font-black text-lime leading-none">{overall}%</span>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* ── Quality Issues Table ─────────────────────────────── */}
-      <Card
-        title="Active Data Quality Defects"
-        subtitle={
-          counts.all > 0
-            ? `${counts.pending_review} Pending Review • ${counts.reviewed} Reviewed • ${counts.resolved} Resolved (${counts.all} Total Tracked in SQLite)`
-            : 'Continuous TQM inspection of employee records stored in SQLite'
-        }
-        action={
+          {/* Quick Filters */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Filter Pill Tabs */}
-            <div className="inline-flex p-1 rounded-xl bg-ivory-100 dark:bg-charcoal-900 border border-canvas-border dark:border-charcoal-700 text-[12.5px] font-mono">
-              <button
-                onClick={() => setStatusFilter('')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                  statusFilter === ''
-                    ? 'bg-plum-900 text-lime dark:bg-lime dark:text-plum-950 shadow-sm'
-                    : 'text-muted hover:text-charcoal-900 dark:hover:text-ivory'
-                }`}
-              >
-                All ({counts.all})
-              </button>
-              <button
-                onClick={() => setStatusFilter('Pending Review')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                  statusFilter === 'Pending Review'
-                    ? 'bg-plum-900 text-coral dark:bg-coral dark:text-plum-950 shadow-sm'
-                    : 'text-muted hover:text-coral'
-                }`}
-              >
-                Pending ({counts.pending_review})
-              </button>
-              <button
-                onClick={() => setStatusFilter('Reviewed')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                  statusFilter === 'Reviewed'
-                    ? 'bg-plum-900 text-lavender dark:bg-lavender dark:text-plum-950 shadow-sm'
-                    : 'text-muted hover:text-lavender-dark'
-                }`}
-              >
-                Reviewed ({counts.reviewed})
-              </button>
-              <button
-                onClick={() => setStatusFilter('Resolved')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all ${
-                  statusFilter === 'Resolved'
-                    ? 'bg-plum-900 text-teal dark:bg-teal dark:text-plum-950 shadow-sm'
-                    : 'text-muted hover:text-teal'
-                }`}
-              >
-                Resolved ({counts.resolved})
-              </button>
-            </div>
-
-            {/* Category Dropdown Filter */}
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search defects..."
+              className="px-3 py-1.5 text-xs rounded-xl bg-brand-bg dark:bg-brandDark-cardSecondary border border-brand-border dark:border-brandDark-border text-brand-text dark:text-white"
+            />
             <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="form-input text-[13px] py-1.5 hidden sm:block"
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl bg-brand-bg dark:bg-brandDark-cardSecondary border border-brand-border dark:border-brandDark-border text-brand-text dark:text-white"
             >
-              <option value="">All Defect Types</option>
-              <option value="Missing Field">Missing Required Field</option>
-              <option value="Invalid Email">Invalid Email</option>
-              <option value="Invalid Phone">Invalid Phone</option>
-              <option value="Invalid Salary">Invalid Salary</option>
-              <option value="Duplicate Identifier">Duplicate Identifier</option>
-              <option value="Duplicate Email">Duplicate Email</option>
-              <option value="Future Joining Date">Future Joining Date</option>
-              <option value="Inconsistent Department">Inconsistent Department</option>
+              <option value="">All Severities</option>
+              <option value="Critical">Critical</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
             </select>
           </div>
-        }
-        noPadding
-        className="bg-white dark:bg-charcoal-800 overflow-hidden shadow-card"
-      >
-        {/* Error State */}
-        {error ? (
-          <div className="p-8 text-center bg-coral/5 border-b border-coral/20">
-            <div className="w-12 h-12 rounded-2xl bg-coral/10 text-coral flex items-center justify-center mx-auto mb-3">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <h4 className="font-bold text-[16px] text-charcoal-900 dark:text-ivory">
-              Data Quality Audit Service Unavailable
-            </h4>
-            <p className="text-[13.5px] text-muted max-w-md mx-auto mt-1 mb-4 leading-relaxed">
-              Unable to verify defect status from SQLite records: {error}
-            </p>
-            <Button variant="secondary" size="sm" onClick={() => loadQualityData(true)} icon={RefreshCw}>
-              Retry Quality Audit
-            </Button>
-          </div>
-        ) : tableLoading ? (
-          <div className="p-6 space-y-3">
-            <Skeleton variant="row" count={4} />
-          </div>
-        ) : issues.length === 0 ? (
-          <div className="p-8 text-center">
-            {statusFilter ? (
-              <div className="space-y-3 py-4">
-                <div className="w-12 h-12 rounded-2xl bg-ivory-200 dark:bg-charcoal-700 text-muted flex items-center justify-center mx-auto mb-2">
-                  <Filter className="w-6 h-6" />
-                </div>
-                <h4 className="font-bold text-[16px] text-charcoal-900 dark:text-ivory">
-                  No {statusFilter} Defects
-                </h4>
-                <p className="text-[13.5px] text-muted max-w-md mx-auto">
-                  No employee records currently match the '{statusFilter}' status filter.
-                </p>
-                <div className="pt-2">
-                  <Button variant="outline" size="sm" onClick={() => setStatusFilter('')}>
-                    View All Defects ({counts.all})
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <EmptyState
-                icon={ShieldCheck}
-                title="Registry Flawless"
-                description="No open quality defects detected. All employee records adhere to validity, completeness, uniqueness, and consistency standards."
-              />
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13.5px] border-collapse">
-              <thead>
-                <tr className="border-b border-canvas-border dark:border-charcoal-700 bg-ivory-100 dark:bg-charcoal-900/60 font-mono text-[12.5px] uppercase tracking-wider text-muted">
-                  <th className="py-3.5 px-4 font-bold">Employee</th>
-                  <th className="py-3.5 px-4 font-bold">Defect Type</th>
-                  <th className="py-3.5 px-4 font-bold">Severity</th>
-                  <th className="py-3.5 px-4 font-bold">Description</th>
-                  <th className="py-3.5 px-4 font-bold">Suggested Correction</th>
-                  <th className="py-3.5 px-4 font-bold">Status</th>
-                  <th className="py-3.5 px-4 font-bold">Date Detected</th>
-                  <th className="py-3.5 px-4 text-center font-bold">Remediation</th>
+        </div>
+
+        {/* Defects Table */}
+        <div className="overflow-x-auto mt-3">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#EDF7F6]/60 dark:bg-brandDark-cardSecondary border-b border-brand-border dark:border-brandDark-border text-brand-text-secondary uppercase font-bold tracking-wider">
+              <tr>
+                <th className="py-3 px-4">Employee</th>
+                <th className="py-3 px-4">Dimension</th>
+                <th className="py-3 px-4">Defect Description</th>
+                <th className="py-3 px-4">Severity</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Fix</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-border/60 dark:divide-brandDark-border/60 text-brand-text dark:text-white">
+              {issues.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="py-8 text-center text-brand-text-secondary">
+                    No active defect incidents found. All constraints compliant!
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-canvas-border dark:divide-charcoal-700/60">
-                {issues.map((issue) => (
-                  <tr
-                    key={issue.id}
-                    className="hover:bg-ivory-50 dark:hover:bg-charcoal-700/30 transition-colors"
-                  >
-                    {/* 1. Employee Name & ID */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex flex-col">
-                        <button
-                          onClick={() => setSelectedDefect(issue)}
-                          className="font-bold text-[14px] text-charcoal-900 dark:text-ivory text-left hover:text-plum-900 dark:hover:text-lime transition-colors"
-                        >
-                          {issue.employee_name || 'System Record'}
-                        </button>
-                        <span className="font-mono text-[12.5px] text-plum-900 dark:text-lime font-bold">
-                          {issue.employee_id || `ID: ${issue.db_employee_id}`}
-                        </span>
-                      </div>
+              ) : (
+                issues.slice(0, 8).map((issue) => (
+                  <tr key={issue.id} className="hover:bg-brand-bg/40 dark:hover:bg-brandDark-cardSecondary/50 transition-colors">
+                    <td className="py-3 px-4 font-bold">{issue.employee_id || 'EMP-REC'}</td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#E6F8F5] text-[#0D9488]">
+                        {issue.category || 'Validity'}
+                      </span>
                     </td>
-
-                    {/* 2. Defect Type / Category */}
-                    <td className="py-3.5 px-4 font-semibold text-[13.5px] text-charcoal-800 dark:text-ivory-100">
-                      {issue.category}
-                    </td>
-
-                    {/* 3. Severity */}
-                    <td className="py-3.5 px-4">
-                      <Badge variant={issue.severity}>{issue.severity}</Badge>
-                    </td>
-
-                    {/* 4. Description */}
-                    <td className="py-3.5 px-4 text-[13px] text-muted dark:text-muted-light leading-relaxed max-w-xs">
+                    <td className="py-3 px-4 max-w-xs truncate" title={issue.description}>
                       {issue.description}
                     </td>
-
-                    {/* 5. Suggested Correction */}
-                    <td className="py-3.5 px-4 text-[13px] text-charcoal-700 dark:text-ivory-200 font-medium max-w-xs">
-                      {issue.suggested_correction || 'Review and update record in directory'}
-                    </td>
-
-                    {/* 6. Review Status */}
-                    <td className="py-3.5 px-4">
-                      <Badge
-                        variant={
-                          issue.status === 'Resolved'
-                            ? 'Resolved'
-                            : issue.status === 'Reviewed'
-                            ? 'Reviewed'
-                            : 'Open'
-                        }
+                    <td className="py-3 px-4">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          issue.severity === 'Critical' || issue.severity === 'High'
+                            ? 'bg-status-error/15 text-status-error'
+                            : 'bg-status-warning/15 text-status-warning'
+                        }`}
                       >
-                        {issue.status}
-                      </Badge>
+                        {issue.severity}
+                      </span>
                     </td>
-
-                    {/* 7. Date Detected */}
-                    <td className="py-3.5 px-4 font-mono text-[12.5px] text-muted whitespace-nowrap">
-                      {formatDate(issue.created_at)}
-                    </td>
-
-                    {/* Remediation & Actions */}
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {/* Navigate to Employee Record Button */}
-                        <button
-                          onClick={() => handleNavigateToEmployee(issue)}
-                          className="p-1.5 rounded-lg text-plum-900 dark:text-lime hover:bg-lime/20 border border-lime/40 transition-colors"
-                          title="Navigate to employee record to correct the problem"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </button>
-
-                        {/* Open Defect Modal Button */}
-                        <button
-                          onClick={() => setSelectedDefect(issue)}
-                          className="p-1.5 rounded-lg text-muted hover:text-charcoal-900 dark:hover:text-ivory hover:bg-ivory-200 dark:hover:bg-charcoal-700 transition-colors"
-                          title="Open defect diagnostic details"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-
-                        {/* Status Change Buttons */}
-                        {issue.status !== 'Reviewed' && issue.status !== 'Resolved' && (
-                          <button
-                            onClick={() => handleResolveIssue(issue.id, 'Reviewed')}
-                            className="px-2.5 py-1 rounded-lg text-[12px] font-mono font-semibold border border-lavender/40 text-lavender-dark dark:text-lavender hover:bg-lavender/10"
-                            title="Mark as reviewed"
-                          >
-                            Review
-                          </button>
-                        )}
-
-                        {issue.status !== 'Resolved' && (
-                          <button
-                            onClick={() => handleResolveIssue(issue.id, 'Resolved')}
-                            className="px-2.5 py-1 rounded-lg text-[12px] font-mono font-semibold bg-teal text-plum-950 hover:bg-teal-dark"
-                            title="Mark as resolved"
-                          >
-                            Resolve
-                          </button>
-                        )}
-
-                        {issue.status === 'Resolved' && (
-                          <button
-                            onClick={() => handleResolveIssue(issue.id, 'Pending Review')}
-                            className="px-2.5 py-1 rounded-lg text-[12px] font-mono font-semibold border border-coral/30 text-coral hover:bg-coral/10"
-                            title="Reopen defect"
-                          >
-                            Reopen
-                          </button>
-                        )}
-                      </div>
+                    <td className="py-3 px-4">{issue.status}</td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        onClick={() => handleNavigateToEmployee(issue)}
+                        className="px-2.5 py-1 rounded-lg bg-brand-primary text-white font-semibold text-[11px] hover:bg-[#0c626c] transition-colors"
+                      >
+                        Remediate
+                      </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      {/* ── Defect Details & Remediation Diagnostics Modal ───── */}
-      <Modal
-        isOpen={!!selectedDefect}
-        onClose={() => setSelectedDefect(null)}
-        title="Quality Defect Diagnostics"
-        subtitle={
-          selectedDefect
-            ? `Defect #${selectedDefect.id} • ${selectedDefect.category}`
-            : ''
-        }
-        maxWidth="max-w-2xl"
-      >
-        {selectedDefect && (
-          <div className="space-y-5 text-[13.5px] font-sans">
-            {/* Employee Record Banner */}
-            <div className="p-4 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 flex items-center justify-between">
-              <div>
-                <span className="text-[12px] font-mono uppercase tracking-wider text-muted block font-semibold">
-                  Affected Employee Record
-                </span>
-                <h4 className="text-[16px] font-bold text-charcoal-900 dark:text-ivory">
-                  {selectedDefect.employee_name || 'System Record'}
-                </h4>
-                <p className="font-mono text-[13px] text-plum-900 dark:text-lime font-bold mt-0.5">
-                  Identifier: {selectedDefect.employee_id || `ID: ${selectedDefect.db_employee_id}`}
-                </p>
-              </div>
-              <Badge variant={selectedDefect.severity}>
-                Severity: {selectedDefect.severity}
-              </Badge>
+      {/* Transparent Formulas Modal */}
+      {formulaModalOpen && (
+        <Modal
+          isOpen={formulaModalOpen}
+          onClose={() => setFormulaModalOpen(false)}
+          title="Transparent Quality Formulas & Standards"
+        >
+          <div className="space-y-4 text-xs text-brand-text dark:text-white">
+            <p className="leading-relaxed">
+              VeriQ implements mathematical ISO-8000 data quality scoring across four weighted pillars:
+            </p>
+            <div className="p-3 rounded-xl bg-brand-bg dark:bg-brandDark-cardSecondary space-y-2">
+              <p><strong>1. Completeness (35%):</strong> Mandatory profile fields populated ratio.</p>
+              <p><strong>2. Validity (30%):</strong> Syntax adherence to RFC-5322 email and E.164 phone numbers.</p>
+              <p><strong>3. Uniqueness (20%):</strong> Collision-free identifiers and national identities.</p>
+              <p><strong>4. Consistency (15%):</strong> Relational integrity with operational departments.</p>
             </div>
-
-            {/* Diagnostic Details Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[13px]">
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-                <span className="text-[11.5px] uppercase text-muted font-bold block">
-                  Defect Classification
-                </span>
-                <p className="text-charcoal-900 dark:text-ivory font-semibold">
-                  {selectedDefect.category}
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-                <span className="text-[11.5px] uppercase text-muted font-bold block">
-                  Current Review State
-                </span>
-                <p className="text-charcoal-900 dark:text-ivory font-semibold">
-                  {selectedDefect.status}
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-                <span className="text-[11.5px] uppercase text-muted font-bold block">
-                  Date Detected
-                </span>
-                <p className="text-charcoal-900 dark:text-ivory">
-                  {formatDate(selectedDefect.created_at)}
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-                <span className="text-[11.5px] uppercase text-muted font-bold block">
-                  Resolution Date
-                </span>
-                <p className="text-charcoal-900 dark:text-ivory">
-                  {formatDate(selectedDefect.resolved_at)}
-                </p>
-              </div>
-            </div>
-
-            {/* Issue Description Box */}
-            <div className="p-4 rounded-xl bg-coral/5 border border-coral/20 space-y-1.5">
-              <span className="text-[12px] font-mono font-bold uppercase text-coral flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4" /> Issue Description &amp; Violation
-              </span>
-              <p className="text-[13.5px] text-charcoal-900 dark:text-ivory leading-relaxed">
-                {selectedDefect.description}
-              </p>
-            </div>
-
-            {/* Suggested Remediation Box */}
-            <div className="p-4 rounded-xl bg-teal/5 border border-teal/20 space-y-1.5">
-              <span className="text-[12px] font-mono font-bold uppercase text-teal-dark dark:text-teal flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" /> TQM Remediation Guidance
-              </span>
-              <p className="text-[13.5px] text-charcoal-900 dark:text-ivory leading-relaxed font-medium">
-                {selectedDefect.suggested_correction ||
-                  'Inspect and update employee record fields to satisfy data consistency constraints.'}
-              </p>
-            </div>
-
-            {/* Action Bar inside Modal */}
-            <div className="pt-3 border-t border-canvas-border dark:border-charcoal-700 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                {selectedDefect.status !== 'Reviewed' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleResolveIssue(selectedDefect.id, 'Reviewed')}
-                  >
-                    Mark as Reviewed
-                  </Button>
-                )}
-                {selectedDefect.status !== 'Resolved' && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleResolveIssue(selectedDefect.id, 'Resolved')}
-                  >
-                    Resolve Defect
-                  </Button>
-                )}
-                {selectedDefect.status === 'Resolved' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleResolveIssue(selectedDefect.id, 'Pending Review')}
-                  >
-                    Reopen Defect
-                  </Button>
-                )}
-              </div>
-
-              {/* Navigate to Employee Record Button */}
-              <Button
-                variant="primary"
-                size="sm"
-                icon={ExternalLink}
-                onClick={() => {
-                  handleNavigateToEmployee(selectedDefect);
-                  setSelectedDefect(null);
-                }}
-              >
-                Navigate to Employee Record
+            <div className="flex justify-end pt-2">
+              <Button variant="primary" size="sm" onClick={() => setFormulaModalOpen(false)}>
+                Got It
               </Button>
             </div>
           </div>
-        )}
-      </Modal>
-
-      {/* ── Transparent Formulas Modal ──────────────────────── */}
-      <Modal
-        isOpen={formulaModalOpen}
-        onClose={() => setFormulaModalOpen(false)}
-        title="Mathematical Quality Definitions &amp; Formulas"
-        subtitle="Transparent documentation of all scoring algorithms implemented in VeriQ"
-        maxWidth="max-w-2xl"
-      >
-        <div className="space-y-4 text-[13.5px] font-sans">
-          <div className="p-3.5 rounded-xl bg-ivory-100 dark:bg-charcoal-700/60 border border-canvas-border dark:border-charcoal-600 space-y-1">
-            <h4 className="font-display font-bold text-[15px] text-plum-900 dark:text-lime">
-              Overall Quality Score (Weighted)
-            </h4>
-            <div className="font-mono text-[13px] bg-white dark:bg-charcoal-800 p-3 rounded-lg border border-canvas-border dark:border-charcoal-700 text-charcoal dark:text-ivory">
-              Overall = (Completeness × 0.35) + (Validity × 0.30) + (Uniqueness × 0.20) + (Consistency × 0.15)
-            </div>
-          </div>
-
-          <div className="space-y-3 font-mono text-[13px]">
-            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-lavender-dark dark:text-lavender font-bold block uppercase text-[12.5px]">
-                1. Completeness Percentage
-              </span>
-              <p className="text-charcoal dark:text-ivory">
-                Completeness = (Total Populated Required Fields / Total Mandatory Fields Examined) × 100
-              </p>
-              <p className="text-muted text-[12.5px]">Mandatory fields: name, email, phone, department, designation, joining date, salary, status.</p>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-teal font-bold block uppercase text-[12.5px]">2. Validity Percentage</span>
-              <p className="text-charcoal dark:text-ivory">
-                Validity = (Records Passing Format &amp; Bounds Constraints / Total Records) × 100
-              </p>
-              <p className="text-muted text-[12.5px]">Constraints: RFC-5322 email regex, 7-15 digit phone, salary &gt; 0, joining date ≤ today.</p>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-lime-dark dark:text-lime font-bold block uppercase text-[12.5px]">
-                3. Uniqueness Percentage
-              </span>
-              <p className="text-charcoal dark:text-ivory">
-                Uniqueness = (Count of Distinct Email Identifiers / Total Records) × 100
-              </p>
-              <p className="text-muted text-[12.5px]">Prevents duplicate employees and cross-department identity collisions.</p>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white dark:bg-charcoal-800 border border-canvas-border dark:border-charcoal-700 space-y-1">
-              <span className="text-coral font-bold block uppercase text-[12.5px]">4. Consistency Percentage</span>
-              <p className="text-charcoal dark:text-ivory">
-                Consistency = (Records Linked to Active Departments / Total Records) × 100
-              </p>
-              <p className="text-muted text-[12.5px]">Ensures relational foreign key integrity across organizational entities.</p>
-            </div>
-          </div>
-
-          <div className="pt-2 flex justify-end">
-            <Button variant="primary" size="sm" onClick={() => setFormulaModalOpen(false)}>
-              Got It
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -1,14 +1,14 @@
+import copy
 from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
-from app import db
-from app.models.data_quality import QualityTarget
+from flask_login import current_user
+from app.models.base import db
 from app.models.user import User
-from app.utils.auth_decorators import roles_required
+from app.services.audit_service import AuditService
+from app.utils.decorators import auth_required, company_admin_required
 
-settings_bp = Blueprint('settings', __name__)
+settings_bp = Blueprint('settings', __name__, url_prefix='/api/settings')
 
-# Default system settings cache
-_system_settings = {
+DEFAULT_SETTINGS = {
     'validation_rules': {
         'require_phone': True,
         'require_designation': True,
@@ -22,6 +22,13 @@ _system_settings = {
         'auto_scan_on_change': True,
         'pareto_threshold_pct': 80.0,
     },
+    'quality_targets': {
+        'record_validity_rate': 99.5,
+        'check_pass_rate': 99.0,
+        'completeness': 99.8,
+        'uniqueness': 100.0,
+        'timeliness': 98.5,
+    },
     'app_info': {
         'app_name': 'VeriQ',
         'tagline': 'The Science of Data Accuracy',
@@ -30,55 +37,81 @@ _system_settings = {
     }
 }
 
+_company_settings = {}
+
+def get_company_settings(company_id):
+    cid = company_id or 1
+    if cid not in _company_settings:
+        _company_settings[cid] = copy.deepcopy(DEFAULT_SETTINGS)
+    return _company_settings[cid]
+
+
 @settings_bp.route('', methods=['GET'])
-@login_required
+@auth_required
 def get_settings():
-    targets = QualityTarget.query.all()
-    targets_dict = {t.metric_name: float(t.target_value) for t in targets}
+    """Retrieves tenant system settings, quality target parameters, and profile details."""
+    company_id = current_user.primary_company_id
+    settings_data = get_company_settings(company_id)
+
     return jsonify({
-        'settings': _system_settings,
-        'quality_targets': targets_dict,
-        'user': current_user.to_dict() if hasattr(current_user, 'to_dict') else None
-    })
+        'settings': {
+            'validation_rules': settings_data.get('validation_rules', {}),
+            'tqm_settings': settings_data.get('tqm_settings', {}),
+            'app_info': settings_data.get('app_info', {})
+        },
+        'quality_targets': settings_data.get('quality_targets', {}),
+        'user': current_user.to_dict()
+    }), 200
+
 
 @settings_bp.route('', methods=['PUT'])
-@roles_required('admin')
+@company_admin_required
 def update_settings():
+    """Updates validation policies, quality targets, and administrator profile."""
+    company_id = current_user.primary_company_id
+    settings_data = get_company_settings(company_id)
     data = request.get_json() or {}
 
-    if 'validation_rules' in data:
-        _system_settings['validation_rules'].update(data['validation_rules'])
+    if 'validation_rules' in data and isinstance(data['validation_rules'], dict):
+        settings_data['validation_rules'].update(data['validation_rules'])
 
-    if 'tqm_settings' in data:
-        _system_settings['tqm_settings'].update(data['tqm_settings'])
+    if 'tqm_settings' in data and isinstance(data['tqm_settings'], dict):
+        settings_data['tqm_settings'].update(data['tqm_settings'])
 
-    if 'quality_targets' in data:
+    if 'quality_targets' in data and isinstance(data['quality_targets'], dict):
         for metric, val in data['quality_targets'].items():
             try:
-                target = QualityTarget.query.filter_by(metric_name=metric).first()
-                if target:
-                    target.target_value = float(val)
-                else:
-                    target = QualityTarget(metric_name=metric, target_value=float(val))
-                    db.session.add(target)
+                settings_data['quality_targets'][metric] = float(val)
             except (ValueError, TypeError):
                 pass
-        db.session.commit()
 
-    if 'profile' in data and hasattr(current_user, 'id'):
+    if 'profile' in data and isinstance(data['profile'], dict):
         user = db.session.get(User, current_user.id)
         if user:
             if data['profile'].get('full_name'):
                 user.full_name = data['profile']['full_name'].strip()
             if data['profile'].get('password'):
-                user.set_password(data['profile']['password'])
+                pwd = data['profile']['password']
+                if len(pwd) < 8:
+                    return jsonify({'error': 'Password must be at least 8 characters long.'}), 422
+                user.set_password(pwd)
             db.session.commit()
 
-    targets = QualityTarget.query.all()
-    targets_dict = {t.metric_name: float(t.target_value) for t in targets}
+    AuditService.log_event(
+        action="SETTINGS_UPDATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="settings",
+        entity_id=company_id,
+        details={'updated_keys': list(data.keys())}
+    )
 
     return jsonify({
-        'settings': _system_settings,
-        'quality_targets': targets_dict,
-        'message': 'Settings and quality configurations saved successfully'
-    })
+        'message': 'Settings and quality configurations saved successfully.',
+        'settings': {
+            'validation_rules': settings_data.get('validation_rules', {}),
+            'tqm_settings': settings_data.get('tqm_settings', {}),
+            'app_info': settings_data.get('app_info', {})
+        },
+        'quality_targets': settings_data.get('quality_targets', {})
+    }), 200

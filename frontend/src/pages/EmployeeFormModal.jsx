@@ -1,9 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { employeesAPI, departmentsAPI } from '../services/api';
+import { employeesAPI, departmentsAPI, auditAPI } from '../services/api';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import CountrySelect from '../components/ui/CountrySelect';
+import DepartmentSelect from '../components/ui/DepartmentSelect';
+import { COUNTRIES, getCountryByName, SUPPORTED_CURRENCIES } from '../utils/countries';
+import { formatINR, formatUSD } from '../utils/currencyFormatters';
+import { validateFullName, validateEmail, validatePhone } from '../utils/validators';
 
 export default function EmployeeFormModal({
   isOpen,
@@ -14,11 +19,14 @@ export default function EmployeeFormModal({
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
+    country: 'India',
     phone: '',
+    salary_currency: 'INR',
+    salary_period: 'Annual',
+    salary: '',
     department_id: '',
     designation: '',
     joining_date: new Date().toISOString().split('T')[0],
-    salary: '',
     status: 'Active',
   });
   const [departments, setDepartments] = useState([]);
@@ -41,7 +49,10 @@ export default function EmployeeFormModal({
       setFormData({
         full_name: employeeToEdit.full_name || '',
         email: employeeToEdit.email || '',
+        country: employeeToEdit.country || 'India',
         phone: employeeToEdit.phone || '',
+        salary_currency: employeeToEdit.salary_currency || 'INR',
+        salary_period: employeeToEdit.salary_period || 'Annual',
         department_id: employeeToEdit.department_id ? String(employeeToEdit.department_id) : '',
         designation: employeeToEdit.designation || '',
         joining_date: employeeToEdit.joining_date || new Date().toISOString().split('T')[0],
@@ -53,7 +64,10 @@ export default function EmployeeFormModal({
       setFormData({
         full_name: '',
         email: '',
+        country: 'India',
         phone: '',
+        salary_currency: 'INR',
+        salary_period: 'Annual',
         department_id: '',
         designation: '',
         joining_date: new Date().toISOString().split('T')[0],
@@ -64,6 +78,22 @@ export default function EmployeeFormModal({
     }
     setErrors({});
   }, [employeeToEdit, isOpen]);
+
+  const handleCountryChange = (e) => {
+    const newCountryName = e.target.value;
+    const countryInfo = getCountryByName(newCountryName);
+    setFormData((prev) => {
+      // If user hasn't explicitly set a different currency, auto-match the country default
+      const nextCurrency = countryInfo.currency === 'USD' ? 'USD' : 'INR';
+      return {
+        ...prev,
+        country: newCountryName,
+        salary_currency: nextCurrency,
+      };
+    });
+    setIsDirty(true);
+    if (errors.country) setErrors((prev) => ({ ...prev, country: '' }));
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -78,32 +108,28 @@ export default function EmployeeFormModal({
   const validateFrontend = () => {
     const newErrors = {};
 
-    if (!formData.full_name.trim()) {
-      newErrors.full_name = 'Full name is required';
-    } else if (formData.full_name.trim().length < 2) {
-      newErrors.full_name = 'Name must be at least 2 characters';
+    const nameCheck = validateFullName(formData.full_name);
+    if (!nameCheck.valid) {
+      newErrors.full_name = nameCheck.message;
     }
 
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!formData.email.trim()) {
-      newErrors.email = 'Email address is required';
-    } else if (!emailRegex.test(formData.email.trim())) {
-      newErrors.email = 'Enter a valid email address format (user@domain.com)';
+    const emailCheck = validateEmail(formData.email);
+    if (!emailCheck.valid) {
+      newErrors.email = emailCheck.message;
     }
 
-    const phoneClean = formData.phone.replace(/[\s\-().+]/g, '');
-    if (!formData.phone.trim()) {
-      newErrors.phone = 'Phone number is required';
-    } else if (!/^\d+$/.test(phoneClean) || phoneClean.length < 7 || phoneClean.length > 15) {
-      newErrors.phone = 'Phone must contain 7 to 15 numeric digits';
+    const countryInfo = getCountryByName(formData.country);
+    const phoneCheck = validatePhone(formData.phone, countryInfo.dial);
+    if (!phoneCheck.valid) {
+      newErrors.phone = phoneCheck.message;
     }
 
     if (!formData.department_id) {
       newErrors.department_id = 'Please select an assigned department';
     }
 
-    if (!formData.designation.trim()) {
-      newErrors.designation = 'Designation/Job title is required';
+    if (!formData.designation.trim() || formData.designation.trim().length < 2) {
+      newErrors.designation = 'Job title must be at least 2 characters';
     }
 
     if (!formData.joining_date) {
@@ -113,7 +139,7 @@ export default function EmployeeFormModal({
       const today = new Date();
       today.setHours(23, 59, 59, 999);
       if (selectedDate > today) {
-        newErrors.joining_date = 'Joining date cannot be set in the future';
+        newErrors.joining_date = 'Joining date cannot be in the future';
       }
     }
 
@@ -130,7 +156,29 @@ export default function EmployeeFormModal({
     const clientErrors = validateFrontend();
     if (Object.keys(clientErrors).length > 0) {
       setErrors(clientErrors);
-      toast.warning('Please correct the highlighted form errors');
+      toast.error('Please correct the highlighted form errors');
+
+      const failureReason = Object.entries(clientErrors)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('; ');
+      const desc = `Form validation blocked: ${Object.entries(clientErrors)
+        .map(([k, v]) => `${k} (${v})`)
+        .join(', ')}`;
+
+      // Record client-side validation failure in the immutable audit trail
+      auditAPI.logClientEvent({
+        action: employeeToEdit ? 'EMPLOYEE_UPDATE_BLOCKED' : 'EMPLOYEE_CREATE_BLOCKED',
+        entity_type: 'employee',
+        entity_id: employeeToEdit?.id || null,
+        failure_stage: 'validation',
+        failure_reason: failureReason,
+        error_category: 'validation',
+        status_code: 400,
+        result: 'FAILURE',
+        description: desc,
+        errors: clientErrors,
+        new_values: formData,
+      }).catch((err) => console.error('Audit client event logging failed:', err));
       return;
     }
 
@@ -138,6 +186,9 @@ export default function EmployeeFormModal({
     try {
       const payload = {
         ...formData,
+        country: formData.country,
+        salary_currency: formData.salary_currency,
+        salary_period: formData.salary_period || 'Annual',
         department_id: parseInt(formData.department_id, 10),
         salary: parseFloat(formData.salary),
       };
@@ -158,6 +209,22 @@ export default function EmployeeFormModal({
         setErrors(err.response.data.errors);
       }
       toast.error(err.formattedMessage || 'Failed to save employee record');
+
+      // Record network/unhandled client-side submission failures
+      if (!err.response || err.response.status >= 500) {
+        auditAPI.logClientEvent({
+          action: employeeToEdit ? 'EMPLOYEE_UPDATE_NETWORK_ERROR' : 'EMPLOYEE_CREATE_NETWORK_ERROR',
+          entity_type: 'employee',
+          entity_id: employeeToEdit?.id || null,
+          failure_stage: 'api',
+          failure_reason: err.formattedMessage || err.message || 'Network error on employee submission',
+          error_category: 'api',
+          status_code: err.response?.status || 0,
+          result: 'FAILURE',
+          description: `Server exception during employee submission: ${err.message || 'Unknown network error'}`,
+          new_values: formData,
+        }).catch(() => {});
+      }
     } finally {
       setLoading(false);
     }
@@ -172,6 +239,9 @@ export default function EmployeeFormModal({
       onClose();
     }
   };
+
+  const currentCountry = getCountryByName(formData.country);
+  const currencySymbol = formData.salary_currency === 'USD' ? '$' : '₹';
 
   return (
     <Modal
@@ -206,39 +276,60 @@ export default function EmployeeFormModal({
             error={errors.email}
           />
 
-          {/* Phone */}
-          <Input
-            label="Phone Number"
-            name="phone"
-            value={formData.phone}
-            onChange={handleChange}
-            placeholder="+1 (555) 234-5678"
-            required
-            error={errors.phone}
-            helperText="Include standard 7-15 digits"
-          />
+          {/* Country Selection */}
+          <div className="space-y-1.5">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
+              Country <span className="text-coral">*</span>
+            </label>
+            <CountrySelect
+              value={formData.country}
+              onChange={(selectedC) => {
+                handleCountryChange({ target: { value: selectedC.name } });
+              }}
+            />
+            {errors.country && (
+              <p className="text-[12.5px] font-medium text-coral">{errors.country}</p>
+            )}
+          </div>
+
+          {/* Phone Number with Dial Code Prefix */}
+          <div className="space-y-1.5">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
+              Phone Number <span className="text-coral">*</span>
+            </label>
+            <div className="relative flex rounded-xl border border-canvas-border dark:border-charcoal-700 bg-white dark:bg-charcoal-900 focus-within:border-lime focus-within:ring-2 focus-within:ring-lime/20 overflow-hidden">
+              <span className="inline-flex items-center px-3 text-xs font-mono font-bold bg-canvas-muted dark:bg-charcoal-800 text-charcoal-700 dark:text-lavender border-r border-canvas-border dark:border-charcoal-700 select-none">
+                {currentCountry.dial}
+              </span>
+              <input
+                type="text"
+                name="phone"
+                value={formData.phone}
+                onChange={handleChange}
+                placeholder={currentCountry.dial === '+91' ? '9876543210' : '(415) 555-2671'}
+                className="w-full bg-transparent px-3 py-2 text-sm text-charcoal-900 dark:text-ivory placeholder-muted-light focus:outline-none"
+              />
+            </div>
+            {errors.phone ? (
+              <p className="text-[12.5px] font-medium text-coral">{errors.phone}</p>
+            ) : (
+              <p className="text-[11.5px] text-muted-dark dark:text-muted-light font-mono">
+                E.164 auto-normalization applied
+              </p>
+            )}
+          </div>
 
           {/* Department Select */}
           <div className="space-y-1.5">
             <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
               Department <span className="text-coral">*</span>
             </label>
-            <select
-              name="department_id"
+            <DepartmentSelect
+              departments={departments}
               value={formData.department_id}
               onChange={handleChange}
-              className={`form-input ${errors.department_id ? 'form-input-error' : ''}`}
-            >
-              <option value="">Select Department...</option>
-              {departments.map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.name} ({dept.code || 'N/A'})
-                </option>
-              ))}
-            </select>
-            {errors.department_id && (
-              <p className="text-[12.5px] font-medium text-coral">{errors.department_id}</p>
-            )}
+              error={errors.department_id}
+            />
           </div>
 
           {/* Designation */}
@@ -264,19 +355,113 @@ export default function EmployeeFormModal({
             helperText="Cannot be set in future"
           />
 
-          {/* Salary */}
-          <Input
-            label="Annual Remuneration (USD)"
-            name="salary"
-            type="number"
-            step="1000"
-            value={formData.salary}
-            onChange={handleChange}
-            placeholder="120000"
-            required
-            error={errors.salary}
-            mono
-          />
+          {/* Salary Currency, Period & Amount */}
+          <div className="space-y-2 col-span-1 sm:col-span-2 p-3.5 rounded-xl border border-canvas-border dark:border-charcoal-700 bg-canvas-subtle/50 dark:bg-charcoal-900/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
+                Remuneration & Compensation <span className="text-coral">*</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                {/* Frequency: Annual vs Monthly */}
+                <div className="flex items-center gap-1 bg-white dark:bg-charcoal-800 p-0.5 rounded-lg border border-canvas-border dark:border-charcoal-700">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({ ...prev, salary_period: 'Annual' }));
+                      setIsDirty(true);
+                    }}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                      formData.salary_period === 'Annual'
+                        ? 'bg-lime text-charcoal-950 font-bold shadow-xs'
+                        : 'text-muted-dark dark:text-muted-light hover:text-charcoal-900 dark:hover:text-ivory'
+                    }`}
+                  >
+                    Annual (Yearly)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({ ...prev, salary_period: 'Monthly' }));
+                      setIsDirty(true);
+                    }}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                      formData.salary_period === 'Monthly'
+                        ? 'bg-lime text-charcoal-950 font-bold shadow-xs'
+                        : 'text-muted-dark dark:text-muted-light hover:text-charcoal-900 dark:hover:text-ivory'
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                </div>
+
+                {/* Currency: INR vs USD */}
+                <div className="flex items-center gap-1 bg-white dark:bg-charcoal-800 p-0.5 rounded-lg border border-canvas-border dark:border-charcoal-700">
+                  {SUPPORTED_CURRENCIES.map((curr) => (
+                    <button
+                      key={curr.code}
+                      type="button"
+                      onClick={() => {
+                        setFormData((prev) => ({ ...prev, salary_currency: curr.code }));
+                        setIsDirty(true);
+                      }}
+                      className={`px-2 py-1 text-xs font-mono font-bold rounded-md transition-all ${
+                        formData.salary_currency === curr.code
+                          ? 'bg-plum dark:bg-charcoal-700 text-ivory shadow-xs'
+                          : 'text-muted-dark dark:text-muted-light hover:text-charcoal-900 dark:hover:text-ivory'
+                      }`}
+                    >
+                      {curr.code} ({curr.symbol})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative flex rounded-xl border border-canvas-border dark:border-charcoal-700 bg-white dark:bg-charcoal-900 focus-within:border-lime focus-within:ring-2 focus-within:ring-lime/20 overflow-hidden">
+              <span className="inline-flex items-center px-3.5 text-xs font-mono font-bold bg-canvas-muted dark:bg-charcoal-800 text-charcoal-700 dark:text-lavender border-r border-canvas-border dark:border-charcoal-700 select-none">
+                {currencySymbol}
+              </span>
+              <input
+                type="number"
+                name="salary"
+                step={formData.salary_period === 'Monthly' ? '100' : '1000'}
+                value={formData.salary}
+                onChange={handleChange}
+                placeholder={
+                  formData.salary_currency === 'INR'
+                    ? formData.salary_period === 'Monthly' ? '75000' : '950000'
+                    : formData.salary_period === 'Monthly' ? '6500' : '85000'
+                }
+                className="w-full bg-transparent px-3.5 py-2.5 text-sm text-charcoal-900 dark:text-ivory placeholder-muted-light focus:outline-none font-mono"
+              />
+              <span className="inline-flex items-center px-3 text-xs font-semibold text-muted-dark dark:text-muted-light bg-canvas-subtle dark:bg-charcoal-800/60 border-l border-canvas-border dark:border-charcoal-700 select-none">
+                {formData.salary_period === 'Monthly' ? '/ month' : '/ year'}
+              </span>
+            </div>
+
+            {/* Live calculation and conversion preview */}
+            {formData.salary && !isNaN(Number(formData.salary)) && Number(formData.salary) > 0 && (
+              <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-canvas-muted/60 dark:bg-charcoal-800/60 border border-canvas-border dark:border-charcoal-700 text-charcoal-700 dark:text-ivory-300">
+                <span className="font-medium text-muted-dark dark:text-muted-light">
+                  {formData.salary_period === 'Monthly' ? 'Calculated Annualized Payroll (× 12):' : 'Equivalent Monthly Remuneration (÷ 12):'}
+                </span>
+                <span className="font-mono font-bold text-charcoal-900 dark:text-lime">
+                  {formData.salary_period === 'Monthly'
+                    ? (formData.salary_currency === 'USD'
+                        ? formatUSD(Number(formData.salary) * 12)
+                        : formatINR(Number(formData.salary) * 12))
+                    : (formData.salary_currency === 'USD'
+                        ? formatUSD(Number(formData.salary) / 12)
+                        : formatINR(Number(formData.salary) / 12))}
+                </span>
+              </div>
+            )}
+
+            {errors.salary && (
+              <p className="text-[12.5px] font-medium text-coral">{errors.salary}</p>
+            )}
+          </div>
 
           {/* Status */}
           <div className="space-y-1.5">

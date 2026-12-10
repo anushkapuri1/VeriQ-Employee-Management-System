@@ -56,6 +56,17 @@ def create_admin(name=None, email=None, password=None, force=False, app_instance
         # 2. Check duplicate email
         existing_user = User.query.filter(User.email.ilike(normalized_email)).first()
         if existing_user:
+            if force and password:
+                is_valid, msg = validate_password_policy(password)
+                if not is_valid:
+                    print(f"[ERROR] Weak password: {msg}")
+                    return False
+                existing_user.set_password(password)
+                existing_user.role = 'admin'
+                existing_user.is_active = True
+                db.session.commit()
+                print(f"\n[SUCCESS] Administrator password updated for '{normalized_email}'.")
+                return True
             print(f"\n[ERROR] An account with email '{normalized_email}' already exists.")
             return False
 

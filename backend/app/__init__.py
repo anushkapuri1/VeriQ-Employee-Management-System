@@ -1,47 +1,105 @@
-from flask import Flask, jsonify
-from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
-from flask_login import LoginManager
+import os
+from flask import Flask, jsonify, request
 from flask_cors import CORS
-from config import config
+from flask_login import LoginManager
+from flask_migrate import Migrate
+from config import config_by_name
+from app.models.base import db
+from app.models.user import User
+from app.routes import register_blueprints
 
-db = SQLAlchemy()
 migrate = Migrate()
 login_manager = LoginManager()
 
-@login_manager.unauthorized_handler
-def unauthorized_callback():
-    return jsonify({'error': 'Authentication required. Please log in.'}), 401
+def create_app(config_name=None):
+    if not config_name:
+        config_name = os.environ.get('FLASK_ENV', 'development')
 
-def create_app(config_name='development'):
     app = Flask(__name__)
-    app.config.from_object(config[config_name])
+    app.config.from_object(config_by_name.get(config_name, config_by_name['default']))
 
+    # Initialize Database & Migrations
     db.init_app(app)
     migrate.init_app(app, db)
+
+    # Initialize Flask-Login
     login_manager.init_app(app)
+    login_manager.login_view = 'auth.login'
+    login_manager.session_protection = 'basic'
 
-    CORS(app, resources={r'/api/*': {'origins': app.config['FRONTEND_URL']}},
-         supports_credentials=True)
+    @login_manager.user_loader
+    def load_user(user_id):
+        try:
+            return User.query.get(int(user_id))
+        except (ValueError, TypeError):
+            return None
 
-    from app.routes.auth import auth_bp
-    from app.routes.employees import employees_bp
-    from app.routes.departments import departments_bp
-    from app.routes.quality import quality_bp
-    from app.routes.audit import audit_bp
-    from app.routes.reports import reports_bp
-    from app.routes.settings import settings_bp
-    from app.routes.validate import validate_bp
-    from app.routes.tqm import tqm_bp
+    @login_manager.unauthorized_handler
+    def unauthorized():
+        return jsonify({'error': 'Authentication required. Please log in.', 'code': 'UNAUTHORIZED'}), 401
 
-    app.register_blueprint(auth_bp, url_prefix='/api/auth')
-    app.register_blueprint(employees_bp, url_prefix='/api/employees')
-    app.register_blueprint(departments_bp, url_prefix='/api/departments')
-    app.register_blueprint(quality_bp, url_prefix='/api/quality')
-    app.register_blueprint(audit_bp, url_prefix='/api/audit')
-    app.register_blueprint(reports_bp, url_prefix='/api/reports')
-    app.register_blueprint(settings_bp, url_prefix='/api/settings')
-    app.register_blueprint(validate_bp, url_prefix='/api/validate')
-    app.register_blueprint(tqm_bp, url_prefix='/api/tqm')
+    # Configure CORS for Vite Frontend
+    frontend_url = app.config.get('FRONTEND_BASE_URL', 'http://localhost:5173')
+    CORS(
+        app,
+        supports_credentials=True,
+        origins=[
+            frontend_url,
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+            'http://localhost:3000'
+        ],
+        allow_headers=['Content-Type', 'Authorization', 'X-Requested-With', 'X-Request-ID'],
+        methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+    )
+
+    # Register Blueprints
+    register_blueprints(app)
+
+    # Health Check Endpoint
+    @app.route('/api/health', methods=['GET'])
+    def health_check():
+        db_status = "healthy"
+        try:
+            db.session.execute(db.text("SELECT 1"))
+        except Exception as e:
+            db_status = f"unhealthy: {str(e)}"
+
+        return jsonify({
+            'status': 'healthy' if db_status == "healthy" else "degraded",
+            'service': 'VeriQ API',
+            'version': '2.0.0',
+            'database': db_status
+        }), (200 if db_status == "healthy" else 503)
+
+    # Security Headers Hook
+    @app.after_request
+    def set_security_headers(response):
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['X-XSS-Protection'] = '1; mode=block'
+        response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        return response
+
+    # Centralized JSON Error Handlers
+    @app.errorhandler(400)
+    def bad_request(e):
+        return jsonify({'error': 'Bad Request', 'message': str(e)}), 400
+
+    @app.errorhandler(403)
+    def forbidden(e):
+        return jsonify({'error': 'Forbidden', 'message': 'Access denied.'}), 403
+
+    @app.errorhandler(404)
+    def not_found(e):
+        return jsonify({'error': 'Not Found', 'message': 'The requested resource could not be found.'}), 404
+
+    @app.errorhandler(409)
+    def conflict(e):
+        return jsonify({'error': 'Conflict', 'message': str(e)}), 409
+
+    @app.errorhandler(500)
+    def internal_server_error(e):
+        return jsonify({'error': 'Internal Server Error', 'message': 'An unexpected error occurred.'}), 500
 
     return app

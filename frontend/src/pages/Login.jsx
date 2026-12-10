@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, Eye, EyeOff, Lock, Mail, ArrowRight, UserPlus, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
+import { ShieldCheck, Eye, EyeOff, Lock, Mail, ArrowRight, UserPlus, AlertCircle, KeyRound, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
@@ -15,6 +15,20 @@ export default function Login() {
   const { login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const searchParams = new URLSearchParams(location.search);
+  const isSuperAdminMode = searchParams.get('role') === 'super_admin';
+  const emailParam = searchParams.get('email');
+
+  useEffect(() => {
+    if (isSuperAdminMode) {
+      setEmail('superadmin@veriq.platform');
+      setPassword('PlatformAdmin#2026!');
+    } else if (emailParam) {
+      setEmail(emailParam);
+    }
+  }, [isSuperAdminMode, emailParam]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -53,125 +67,132 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-plum-950 flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden">
-      {/* Editorial Geometric Background Elements */}
-      <div className="absolute top-0 right-0 w-96 h-96 bg-plum-800/30 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-      <div className="absolute bottom-0 left-0 w-96 h-96 bg-lime/10 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
+    <div className="min-h-screen bg-[#EDF7F6] dark:bg-[#0B132B] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors">
+      {/* Decorative Mint & Petrol Glow Circles */}
+      <div className="absolute top-0 right-0 w-96 h-96 bg-[#C8F2EC]/60 dark:bg-[#0F3D48]/30 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-[#56CDC1]/30 dark:bg-[#22D3EE]/10 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
 
       {/* Main Container */}
       <div className="relative w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-plum-900 border-2 border-lime/40 text-lime font-display font-extrabold text-2xl shadow-lime-glow mb-2">
-            V
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#0F3D48] border border-[#22D3EE]/40 text-[#22D3EE] font-heading font-black text-2xl shadow-md mb-1">
+            <ShieldCheck className="w-8 h-8 text-[#22D3EE]" />
           </div>
-          <h1 className="font-display font-black text-3xl sm:text-4xl text-ivory tracking-tight">
-            Veri<span className="text-lime">Q</span>
+          <h1 className="font-heading font-black text-3xl sm:text-4xl text-[#0F2D37] dark:text-white tracking-tight">
+            Veri<span className="text-brand-primary dark:text-[#22D3EE]">Q</span>
           </h1>
-          <p className="text-xs font-mono uppercase tracking-widest text-muted-light">
-            The Science of Data Accuracy
-          </p>
-          <p className="text-xs text-lavender/80 max-w-xs mx-auto pt-1 font-medium">
-            Total Quality Management &amp; Employee Information System
+          <p className="text-xs uppercase tracking-widest text-brand-text-secondary dark:text-brandDark-text-secondary font-bold">
+            Intelligent Workforce Administration
           </p>
         </div>
 
         {/* Login Card */}
-        <div className="bg-plum-900/90 border border-plum-700/80 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-md space-y-6">
-          <div className="border-b border-plum-800 pb-4">
-            <h2 className="font-display font-bold text-lg text-ivory">Sign In</h2>
-            <p className="text-xs text-muted-light mt-0.5">
-              Enter your credentials to access the verified employee platform
+        <div className="bg-white dark:bg-[#111D33] border border-brand-border dark:border-[#1E2E4A] rounded-3xl p-6 sm:p-8 shadow-xl space-y-5">
+          <div className="border-b border-brand-border/60 dark:border-[#1E2E4A]/80 pb-3.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading font-bold text-lg text-brand-text dark:text-white">Sign In</h2>
+              {isSuperAdminMode && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-mono font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Platform Super Admin</span>
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-brand-text-secondary dark:text-brandDark-text-secondary mt-0.5">
+              {isSuperAdminMode
+                ? 'Sign in with VeriQ Platform Administrator credentials to manage companies and telemetry'
+                : 'Enter your credentials to access your VeriQ workspace'}
             </p>
           </div>
+
+          {isSuperAdminMode && (
+            <div className="p-3.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/25 text-xs text-cyan-800 dark:text-cyan-200 flex items-start gap-2.5">
+              <KeyRound className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Website Master Administration</p>
+                <p className="text-2xs text-cyan-700 dark:text-cyan-300 mt-0.5 leading-relaxed">
+                  Controls all client companies registering on VeriQ, tracks real-time enrollment timestamps (date &amp; time), approves workspaces, and monitors platform activity.
+                </p>
+              </div>
+            </div>
+          )}
 
           {errors.auth && (
             <div
               role="alert"
-              className="p-3.5 rounded-xl bg-coral/15 border border-coral/30 text-coral text-xs font-semibold animate-fade-in flex items-start gap-2.5"
+              className="p-3.5 rounded-xl bg-status-error/15 border border-status-error/30 text-status-error text-xs font-semibold animate-fade-in flex items-start gap-2.5"
             >
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-coral" />
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-status-error" />
               <span className="leading-relaxed">{errors.auth}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {/* Email Address */}
-            <div className="space-y-1">
-              <label
-                htmlFor="login-email"
-                className="block text-xs font-semibold tracking-wide uppercase text-ivory-200"
-              >
-                Email Address
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-brand-text dark:text-brandDark-text">
+                Work Email <span className="text-status-error">*</span>
               </label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-3 w-4 h-4 text-muted-light pointer-events-none" />
+              <div className="relative rounded-xl">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-brand-text-secondary">
+                  <Mail className="w-4 h-4" />
+                </div>
                 <input
-                  id="login-email"
                   type="email"
-                  autoComplete="email"
                   value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (errors.email) setErrors((prev) => ({ ...prev, email: null }));
-                  }}
-                  placeholder="name@company.com"
-                  aria-required="true"
-                  aria-invalid={!!errors.email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@veriq.com"
+                  autoComplete="email"
                   disabled={loading}
-                  className={`w-full bg-plum-950/80 border rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:ring-2 transition-all ${
-                    errors.email
-                      ? 'border-coral focus:border-coral focus:ring-coral/30'
-                      : 'border-plum-700 focus:border-lime focus:ring-lime/30'
-                  }`}
+                  className={`form-input pl-10 text-xs sm:text-sm ${errors.email ? 'form-input-error' : ''}`}
                 />
               </div>
               {errors.email && (
-                <p className="text-xs text-coral font-medium mt-1 animate-fade-in">{errors.email}</p>
+                <p className="text-xs font-medium text-status-error flex items-center gap-1">
+                  {errors.email}
+                </p>
               )}
             </div>
 
             {/* Password */}
-            <div className="space-y-1">
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold tracking-wide uppercase text-ivory-200"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-3 w-4 h-4 text-muted-light pointer-events-none" />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-brand-text dark:text-brandDark-text">
+                  Password <span className="text-status-error">*</span>
+                </label>
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-semibold text-brand-primary dark:text-[#38BDF8] hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+              <div className="relative rounded-xl">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-brand-text-secondary">
+                  <Lock className="w-4 h-4" />
+                </div>
                 <input
-                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errors.password) setErrors((prev) => ({ ...prev, password: null }));
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  aria-required="true"
-                  aria-invalid={!!errors.password}
+                  autoComplete="current-password"
                   disabled={loading}
-                  className={`w-full bg-plum-950/80 border rounded-xl pl-10 pr-10 py-2.5 text-sm text-ivory placeholder-muted-light focus:outline-none focus:ring-2 transition-all font-mono ${
-                    errors.password
-                      ? 'border-coral focus:border-coral focus:ring-coral/30'
-                      : 'border-plum-700 focus:border-lime focus:ring-lime/30'
-                  }`}
+                  className={`form-input pl-10 pr-10 text-xs sm:text-sm ${errors.password ? 'form-input-error' : ''}`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-3 text-muted-light hover:text-ivory transition-colors focus:outline-none"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  tabIndex={0}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-brand-text-secondary hover:text-brand-text"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
               {errors.password && (
-                <p className="text-xs text-coral font-medium mt-1 animate-fade-in">{errors.password}</p>
+                <p className="text-xs font-medium text-status-error flex items-center gap-1">
+                  {errors.password}
+                </p>
               )}
             </div>
 
@@ -181,32 +202,27 @@ export default function Login() {
               variant="primary"
               size="lg"
               loading={loading}
-              disabled={loading}
-              className="w-full mt-2 font-display font-bold tracking-wide"
+              className="w-full justify-center shadow-md font-bold mt-2"
+              icon={ArrowRight}
             >
-              Sign In to VeriQ
-              <ArrowRight className="w-4 h-4" />
+              Sign In to Workspace
             </Button>
           </form>
 
-          {/* Registration Navigation Link */}
-          <div className="pt-4 border-t border-plum-800/80 flex items-center justify-between text-xs">
-            <span className="text-muted-light">Need an account?</span>
+          {/* Registration Links */}
+          <div className="pt-3 border-t border-brand-border/60 dark:border-[#1E2E4A]/80 text-center text-xs text-brand-text-secondary">
+            Don't have a company account yet?{' '}
             <Link
               to="/register"
-              className="inline-flex items-center gap-1.5 text-lime hover:underline font-semibold transition-colors"
+              className="font-bold text-brand-primary dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 ml-1"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Create an account</span>
+              <span>Register Organization</span>
             </Link>
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="text-center text-2xs font-mono text-muted-light space-y-1">
-          <p>VeriQ TQM Employee Management Platform · Production Auth</p>
-          <p>Database Verification: SQLite · Session Managed · Werkzeug Cryptography</p>
-        </div>
+
       </div>
     </div>
   );

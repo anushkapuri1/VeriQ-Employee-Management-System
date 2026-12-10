@@ -1,218 +1,886 @@
-import re
-import time
-from datetime import datetime, timezone
-from flask import Blueprint, request, jsonify, session
-from flask_login import login_user, logout_user, login_required, current_user
-from app import db
+import secrets
+from datetime import datetime, timedelta, timezone
+from flask import Blueprint, request, jsonify, current_app
+from flask_login import login_user, logout_user, current_user, login_required
+from app.models.base import db
+from app.models.enums import UserRole, CompanyStatus, InvitationStatus, AuditOutcome
+from app.models.company import Company, CompanyMembership
 from app.models.user import User
-from app.services.audit_service import log_event
+from app.models.employee import Employee
+from app.models.department import Department
+from app.models.invitation import Invitation
+from app.models.verification import EmailVerificationToken, PasswordResetToken
+from app.services.email_service import EmailService
+from app.services.phone_service import PhoneService
+from app.services.audit_service import AuditService
+from app.utils.decorators import auth_required, company_admin_required, hr_manager_required
+from app.utils.sanitization import normalize_email
 
-auth_bp = Blueprint('auth', __name__)
+auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
-EMAIL_REGEX = re.compile(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
-
-# In-memory sliding window rate limiter for login attempts (thread-safe for standard WSGI)
-# Key: client_key (ip or normalized email) -> list of timestamp floats
-_FAILED_ATTEMPTS = {}
-MAX_FAILED_ATTEMPTS = 5
-LOCKOUT_DURATION_SECONDS = 900  # 15 minutes
-
-def _get_client_key(email):
-    ip = request.remote_addr or '127.0.0.1'
-    return f"{ip}:{email}"
-
-def _is_rate_limited(client_key):
-    now = time.time()
-    attempts = _FAILED_ATTEMPTS.get(client_key, [])
-    # Filter attempts within lockout window
-    recent = [t for t in attempts if now - t < LOCKOUT_DURATION_SECONDS]
-    _FAILED_ATTEMPTS[client_key] = recent
-    return len(recent) >= MAX_FAILED_ATTEMPTS
-
-def _record_failed_attempt(client_key):
-    now = time.time()
-    attempts = _FAILED_ATTEMPTS.get(client_key, [])
-    attempts.append(now)
-    _FAILED_ATTEMPTS[client_key] = [t for t in attempts if now - t < LOCKOUT_DURATION_SECONDS]
-
-def _clear_failed_attempts(client_key):
-    _FAILED_ATTEMPTS.pop(client_key, None)
-
-def validate_password_policy(password):
+@auth_bp.route('/register-company', methods=['POST'])
+def register_company():
     """
-    Enforce VeriQ Enterprise password policy:
-    - Minimum 8 characters
-    - At least one uppercase letter
-    - At least one lowercase letter
-    - At least one digit or special character
-    """
-    if not password or len(password) < 8:
-        return False, 'Password must be at least 8 characters in length'
-    if not re.search(r'[A-Z]', password):
-        return False, 'Password must contain at least one uppercase letter'
-    if not re.search(r'[a-z]', password):
-        return False, 'Password must contain at least one lowercase letter'
-    if not re.search(r'[0-9!@#$%^&*(),.?":{}|<>_\-]', password):
-        return False, 'Password must contain at least one number or symbol'
-    return True, ''
-
-@auth_bp.route('/register', methods=['POST'])
-def register():
-    """
-    Real user registration endpoint.
-    All public registrations are assigned the 'viewer' role to prevent privilege escalation.
+    Registers a new company and its initial Company Administrator.
+    Validates company information, prevents duplicate company names,
+    generates an email verification token, and logs audit events.
     """
     data = request.get_json() or {}
+    company_name = (data.get('company_name') or '').strip()
+    admin_name = (data.get('admin_name') or data.get('full_name') or '').strip()
+    admin_email = normalize_email(data.get('admin_email') or data.get('email'))
+    password = data.get('password')
+    legal_name = (data.get('legal_name') or '').strip()
+    registration_number = (data.get('registration_number') or '').strip()
+    tax_id = (data.get('tax_id') or '').strip()
+    industry = (data.get('industry') or '').strip()
+    country = (data.get('country') or 'US').strip().upper()
 
-    full_name = (data.get('full_name') or '').strip()
-    raw_email = (data.get('email') or '').strip()
-    password = data.get('password', '')
-    confirm_password = data.get('confirm_password', '')
+    if not company_name:
+        return jsonify({'error': 'Company name is required.'}), 400
+    if not admin_name:
+        return jsonify({'error': 'Administrator full name is required.'}), 400
+    if not admin_email or '@' not in admin_email:
+        return jsonify({'error': 'A valid administrator email is required.'}), 400
+    if not password or len(password) < 8:
+        return jsonify({'error': 'Password must be at least 8 characters long.'}), 400
 
-    errors = {}
+    # Duplicate check on user email
+    if User.query.filter_by(email=admin_email).first():
+        return jsonify({'error': 'An account with this email address already exists.'}), 409
 
-    if not full_name:
-        errors['full_name'] = 'Full name is required'
-    elif len(full_name) < 2:
-        errors['full_name'] = 'Full name must be at least 2 characters'
+    # Duplicate check on company name
+    existing_company = Company.query.filter(db.func.lower(Company.name) == company_name.lower()).first()
+    if existing_company:
+        return jsonify({'error': 'A company with this name has already been registered.'}), 409
 
-    if not raw_email:
-        errors['email'] = 'Email address is required'
-    elif not EMAIL_REGEX.match(raw_email):
-        errors['email'] = 'Please enter a valid email address'
+    try:
+        # Create company with pending_review status
+        company = Company(
+            name=company_name,
+            legal_name=legal_name or company_name,
+            registration_number=registration_number or None,
+            tax_id=tax_id or None,
+            industry=industry or None,
+            country=country,
+            status=CompanyStatus.PENDING_REVIEW.value
+        )
+        db.session.add(company)
+        db.session.flush()
 
-    if not password:
-        errors['password'] = 'Password is required'
-    else:
-        is_strong, msg = validate_password_policy(password)
-        if not is_strong:
-            errors['password'] = msg
+        # Create admin user
+        admin_user = User(
+            email=admin_email,
+            full_name=admin_name,
+            role=UserRole.COMPANY_ADMIN.value,
+            is_email_verified=False,
+            is_active=True
+        )
+        admin_user.set_password(password)
+        db.session.add(admin_user)
+        db.session.flush()
 
-    if not confirm_password:
-        errors['confirm_password'] = 'Please confirm your password'
-    elif password and password != confirm_password:
-        errors['confirm_password'] = 'Passwords do not match'
+        # Membership
+        membership = CompanyMembership(
+            user_id=admin_user.id,
+            company_id=company.id,
+            role=UserRole.COMPANY_ADMIN.value,
+            is_active=True
+        )
+        db.session.add(membership)
 
-    if errors:
-        return jsonify({'errors': errors, 'error': next(iter(errors.values()))}), 422
+        # Create email verification token
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = EmailVerificationToken.hash_token(raw_token)
+        verif_token = EmailVerificationToken(
+            user_id=admin_user.id,
+            token_hash=token_hash,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            is_consumed=False
+        )
+        db.session.add(verif_token)
+        db.session.commit()
 
-    email = raw_email.lower()
+        # Dispatch verification email
+        email_result = EmailService.send_verification_email(admin_email, raw_token)
 
-    # Prevent duplicate registrations (case-insensitive check)
-    existing_user = User.query.filter(User.email.ilike(email)).first()
-    if existing_user:
+        AuditService.log_event(
+            action="COMPANY_REGISTERED",
+            actor=admin_user,
+            company_id=company.id,
+            entity_type="company",
+            entity_id=company.id,
+            details={
+                'company_name': company.name,
+                'admin_email': admin_email,
+                'email_dispatch': email_result.get('mode')
+            }
+        )
+
+        login_user(admin_user)
+
         return jsonify({
-            'errors': {'email': 'An account with this email address already exists'},
-            'error': 'An account with this email address already exists.'
-        }), 409
+            'message': 'Company registration initiated successfully.',
+            'company': company.to_dict(),
+            'user': admin_user.to_dict(),
+            'email_status': email_result
+        }), 201
 
-    # Strictly enforce 'viewer' role for public self-registration
-    user = User(
-        full_name=full_name,
-        email=email,
-        role='viewer',
-        is_active=True
-    )
-    user.set_password(password)
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': f'Registration failed: {str(e)}'}), 500
 
-    db.session.add(user)
-    db.session.flush()
-
-    # Audit log registration
-    log_event(
-        user_email=user.email,
-        user_id=user.id,
-        action='REGISTER',
-        entity_type='User',
-        entity_id=str(user.id),
-        description=f"User self-registered: {user.full_name} ({user.email}) with role viewer",
-        new_values={'id': user.id, 'email': user.email, 'full_name': user.full_name, 'role': user.role}
-    )
-
-    db.session.commit()
-
-    # Automatically establish secure session
-    login_user(user, remember=True)
-
-    return jsonify({
-        'message': 'Registration successful. Welcome to VeriQ.',
-        'user': user.to_dict()
-    }), 201
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
-    """
-    Real login endpoint with database verification, rate limiting, and generic error reporting.
-    """
+    """Authenticates user credentials and initiates session."""
     data = request.get_json() or {}
-    raw_email = (data.get('email') or '').strip()
-    password = data.get('password', '')
+    email = normalize_email(data.get('email'))
+    password = data.get('password')
 
-    if not raw_email or not password:
-        return jsonify({'error': 'Email and password are required'}), 400
+    if not email or not password:
+        return jsonify({'error': 'Email and password are required.'}), 400
 
-    email = raw_email.lower()
-    client_key = _get_client_key(email)
-
-    # Brute-force protection
-    if _is_rate_limited(client_key):
-        return jsonify({
-            'error': 'Too many failed login attempts. Please wait 15 minutes before trying again.'
-        }), 429
-
-    user = User.query.filter(User.email.ilike(email)).first()
-
-    # Constant time / generic check to avoid user enumeration
+    user = User.query.filter_by(email=email).first()
     if not user or not user.check_password(password):
-        _record_failed_attempt(client_key)
+        AuditService.log_event(
+            action="AUTH_LOGIN_FAILED",
+            actor=user,
+            outcome=AuditOutcome.FAILURE.value,
+            error_category="INVALID_CREDENTIALS",
+            details={'email': email}
+        )
         return jsonify({'error': 'Invalid email or password.'}), 401
 
     if not user.is_active:
-        return jsonify({'error': 'Account is inactive. Please contact your administrator.'}), 403
-
-    # Successful login: clear rate-limiting history
-    _clear_failed_attempts(client_key)
+        return jsonify({'error': 'Account is inactive. Please contact support.'}), 403
 
     login_user(user, remember=True)
 
-    # Log successful login to audit trail
-    log_event(
-        user_email=user.email,
-        user_id=user.id,
-        action='LOGIN',
-        entity_type='User',
-        entity_id=str(user.id),
-        description=f"User authenticated: {user.full_name} ({user.email}) [{user.role}]"
+    AuditService.log_event(
+        action="AUTH_LOGIN_SUCCESS",
+        actor=user,
+        company_id=user.primary_company_id,
+        entity_type="user",
+        entity_id=user.id,
+        details={'role': user.role}
     )
-    db.session.commit()
 
     return jsonify({
-        'message': 'Login successful',
+        'message': 'Login successful.',
         'user': user.to_dict()
     }), 200
 
-@auth_bp.route('/logout', methods=['POST'])
-@login_required
-def logout():
-    """Secure logout endpoint clearing server-managed session."""
-    if current_user.is_authenticated:
-        log_event(
-            user_email=current_user.email,
-            user_id=current_user.id,
-            action='LOGOUT',
-            entity_type='User',
-            entity_id=str(current_user.id),
-            description=f"User signed out: {current_user.email}"
-        )
-        db.session.commit()
 
+@auth_bp.route('/logout', methods=['POST'])
+@auth_required
+def logout():
+    """Terminates active session."""
+    user_email = current_user.email
+    user_id = current_user.id
     logout_user()
-    session.clear()
-    return jsonify({'message': 'Logged out successfully'}), 200
+    AuditService.log_event(
+        action="AUTH_LOGOUT",
+        actor=None,
+        details={'email': user_email, 'user_id': user_id}
+    )
+    return jsonify({'message': 'Logged out successfully.'}), 200
+
 
 @auth_bp.route('/me', methods=['GET'])
+@auth_required
 def me():
-    """Retrieve currently authenticated session user."""
-    if not current_user.is_authenticated:
-        return jsonify({'error': 'Authentication required. Please log in.'}), 401
+    """Returns currently authenticated user profile and company info."""
     return jsonify({'user': current_user.to_dict()}), 200
+
+
+@auth_bp.route('/verify-email', methods=['POST'])
+def verify_email():
+    """Consumes an email verification token and marks user verified."""
+    data = request.get_json() or {}
+    token = (data.get('token') or '').strip()
+
+    if not token:
+        return jsonify({'error': 'Verification token is required.'}), 400
+
+    token_hash = EmailVerificationToken.hash_token(token)
+    token_record = EmailVerificationToken.query.filter_by(token_hash=token_hash).first()
+
+    if not token_record:
+        return jsonify({'error': 'Invalid verification token.'}), 400
+    if token_record.is_consumed:
+        return jsonify({'error': 'This verification token has already been consumed.'}), 400
+    if token_record.expires_at < datetime.now(timezone.utc):
+        return jsonify({'error': 'Verification token has expired. Please request a new one.'}), 400
+
+    user = token_record.user
+    user.is_email_verified = True
+    token_record.is_consumed = True
+
+    # Check if primary company should move to verified if pending
+    if user.role == UserRole.COMPANY_ADMIN.value and user.primary_company:
+        if user.primary_company.status == CompanyStatus.PENDING_REVIEW.value:
+            user.primary_company.status = CompanyStatus.VERIFIED.value
+
+    db.session.commit()
+
+    AuditService.log_event(
+        action="AUTH_EMAIL_VERIFIED",
+        actor=user,
+        company_id=user.primary_company_id,
+        entity_type="user",
+        entity_id=user.id,
+        details={'email': user.email}
+    )
+
+    return jsonify({
+        'message': 'Email address verified successfully!',
+        'user': user.to_dict()
+    }), 200
+
+
+@auth_bp.route('/resend-verification', methods=['POST'])
+def resend_verification():
+    """Resends a new email verification token to user."""
+    data = request.get_json() or {}
+    email = normalize_email(data.get('email'))
+    if not email:
+        return jsonify({'error': 'Email is required.'}), 400
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        return jsonify({'message': 'If this account exists, a verification email has been dispatched.'}), 200
+
+    if user.is_email_verified:
+        return jsonify({'message': 'Email is already verified. You can log in.'}), 200
+
+    # Invalidate previous unconsumed tokens
+    EmailVerificationToken.query.filter_by(user_id=user.id, is_consumed=False).update({'is_consumed': True})
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = EmailVerificationToken.hash_token(raw_token)
+    new_token = EmailVerificationToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        is_consumed=False
+    )
+    db.session.add(new_token)
+    db.session.commit()
+
+    email_result = EmailService.send_verification_email(user.email, raw_token)
+    return jsonify({'message': 'Verification email dispatched.', 'result': email_result}), 200
+
+
+@auth_bp.route('/forgot-password', methods=['POST'])
+def forgot_password():
+    """Generates a secure, expiring, single-use password reset token."""
+    data = request.get_json() or {}
+    email = normalize_email(data.get('email'))
+    if not email:
+        return jsonify({'error': 'Email is required.'}), 400
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        # Safe message to prevent user enumeration
+        return jsonify({'message': 'If an account exists with this email, password reset instructions have been dispatched.'}), 200
+
+    # Invalidate old reset tokens
+    PasswordResetToken.query.filter_by(user_id=user.id, is_consumed=False).update({'is_consumed': True})
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = PasswordResetToken.hash_token(raw_token)
+    reset_record = PasswordResetToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        is_consumed=False
+    )
+    db.session.add(reset_record)
+    db.session.commit()
+
+    email_result = EmailService.send_password_reset_email(user.email, raw_token)
+    frontend_url = current_app.config.get('FRONTEND_BASE_URL', 'http://localhost:5173')
+    reset_url = f"{frontend_url}/reset-password?token={raw_token}"
+
+    AuditService.log_event(
+        action="AUTH_PASSWORD_RESET_REQUESTED",
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        details={'email': user.email, 'dispatch_mode': email_result.get('mode')}
+    )
+
+    return jsonify({
+        'message': f'Password reset instructions have been dispatched to {user.email}. Please check your inbox.',
+        'email_delivered': email_result.get('delivered', False)
+    }), 200
+
+
+@auth_bp.route('/reset-password/validate/<token>', methods=['GET'])
+@auth_bp.route('/reset-password/validate', methods=['GET'])
+def validate_reset_token(token=None):
+    """Checks whether a password reset token is active and valid."""
+    if not token:
+        token = request.args.get('token', '').strip()
+    if not token:
+        return jsonify({'error': 'Reset token is required.'}), 400
+
+    token_hash = PasswordResetToken.hash_token(token)
+    token_record = PasswordResetToken.query.filter_by(token_hash=token_hash).first()
+
+    if not token_record or token_record.is_consumed:
+        return jsonify({'error': 'This password reset link is invalid or has already been used.'}), 400
+    if token_record.expires_at < datetime.now(timezone.utc):
+        return jsonify({'error': 'This password reset link has expired. Please request a new one.'}), 400
+
+    user = token_record.user
+    email = user.email if user else ''
+    masked = email
+    if '@' in email:
+        local, domain = email.split('@', 1)
+        if len(local) > 2:
+            masked = f"{local[0]}***{local[-1]}@{domain}"
+        else:
+            masked = f"{local[0]}***@{domain}"
+
+    return jsonify({
+        'valid': True,
+        'email': masked,
+        'user_id': user.id if user else None
+    }), 200
+
+
+@auth_bp.route('/reset-password', methods=['POST'])
+def reset_password():
+    """Validates single-use reset token and updates account password."""
+    data = request.get_json() or {}
+    token = (data.get('token') or '').strip()
+    new_password = data.get('new_password') or data.get('password')
+
+    if not token:
+        return jsonify({'error': 'Reset token is required.'}), 400
+    if not new_password or len(new_password) < 8:
+        return jsonify({'error': 'New password must be at least 8 characters long.'}), 400
+
+    token_hash = PasswordResetToken.hash_token(token)
+    token_record = PasswordResetToken.query.filter_by(token_hash=token_hash).first()
+
+    if not token_record or token_record.is_consumed:
+        return jsonify({'error': 'Invalid or already consumed reset token.'}), 400
+    if token_record.expires_at < datetime.now(timezone.utc):
+        return jsonify({'error': 'Reset token has expired. Please request a new one.'}), 400
+
+    user = token_record.user
+    user.set_password(new_password)
+    token_record.is_consumed = True
+    db.session.commit()
+
+    AuditService.log_event(
+        action="AUTH_PASSWORD_RESET_SUCCESS",
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        details={'email': user.email}
+    )
+
+    return jsonify({'message': 'Password has been successfully updated. You may now log in.'}), 200
+
+
+# =====================================================================
+# INVITATION MANAGEMENT
+# =====================================================================
+
+@auth_bp.route('/invite', methods=['POST'])
+@hr_manager_required
+def create_invitation():
+    """
+    Creates an invitation for an HR Manager or Employee.
+    Company Admin can invite HR Managers and Employees.
+    HR Manager can only invite Employees.
+    """
+    data = request.get_json() or {}
+    email = normalize_email(data.get('email'))
+    raw_role = (data.get('role') or UserRole.EMPLOYEE.value).strip()
+    role_map = {
+        'employee': UserRole.EMPLOYEE.value,
+        'hr_manager': UserRole.HR_MANAGER.value,
+        'hr': UserRole.HR_MANAGER.value,
+        'admin': UserRole.COMPANY_ADMIN.value,
+        'company_admin': UserRole.COMPANY_ADMIN.value,
+        'quality_manager': UserRole.HR_MANAGER.value,
+    }
+    role = role_map.get(raw_role.lower(), raw_role.upper())
+    department_id = data.get('department_id')
+    company_id = current_user.primary_company_id
+
+    if not email or '@' not in email:
+        return jsonify({'error': 'A valid recipient email is required.'}), 400
+
+    # Role permission check
+    if current_user.role == UserRole.HR_MANAGER.value:
+        if role != UserRole.EMPLOYEE.value:
+            return jsonify({'error': 'HR Managers can only invite Employees.'}), 403
+    elif current_user.role == UserRole.COMPANY_ADMIN.value:
+        if role not in [UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value]:
+            return jsonify({'error': f"Invalid invitation role '{role}'."}), 400
+    else:
+        return jsonify({'error': 'Unauthorized to invite users.'}), 403
+
+    # Validate department belongs to same company
+    if department_id:
+        dept = Department.query.filter_by(id=department_id, company_id=company_id).first()
+        if not dept:
+            return jsonify({'error': 'Selected department does not exist in your company.'}), 400
+
+    # Check for existing active user with this email
+    existing_user = User.query.filter_by(email=email).first()
+    if existing_user:
+        membership = CompanyMembership.query.filter_by(user_id=existing_user.id, company_id=company_id).first()
+        if membership:
+            return jsonify({'error': f'User {email} is already a member of this company.'}), 409
+
+    # Invalidate previous pending invitations to same email
+    Invitation.query.filter_by(company_id=company_id, email=email, status=InvitationStatus.PENDING.value).update({
+        'status': InvitationStatus.REVOKED.value
+    })
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = Invitation.hash_token(raw_token)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+
+    invitation = Invitation(
+        company_id=company_id,
+        email=email,
+        role=role,
+        department_id=department_id,
+        token_hash=token_hash,
+        raw_token=raw_token,
+        status=InvitationStatus.PENDING.value,
+        expires_at=expires_at,
+        created_by_id=current_user.id
+    )
+    db.session.add(invitation)
+    db.session.commit()
+
+    email_result = EmailService.send_invitation_email(
+        to_email=email,
+        company_name=current_user.primary_company.name,
+        role=role,
+        token=raw_token
+    )
+
+    AuditService.log_event(
+        action="INVITATION_CREATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="invitation",
+        entity_id=invitation.id,
+        details={'recipient_email': email, 'role': role, 'dispatch_mode': email_result.get('mode')}
+    )
+
+    frontend_url = current_app.config.get('FRONTEND_BASE_URL', 'http://localhost:5173')
+    invite_url = f"{frontend_url}/accept-invitation?token={raw_token}"
+
+    return jsonify({
+        'message': f'Invitation successfully created for {email}.',
+        'invitation': invitation.to_dict(),
+        'email_status': email_result,
+        'token': raw_token,
+        'invitation_link': f"/accept-invitation?token={raw_token}",
+        'full_invite_url': invite_url,
+        'email_sent': email_result.get('delivered', False)
+    }), 201
+
+
+@auth_bp.route('/invitations', methods=['GET'])
+@hr_manager_required
+def list_invitations():
+    """Lists company invitations with search, filter, and pagination."""
+    company_id = current_user.primary_company_id
+    page = int(request.args.get('page', 1))
+    per_page = min(int(request.args.get('per_page', 20)), 100)
+    search = request.args.get('search', '').strip()
+    status = request.args.get('status', '').strip()
+
+    query = Invitation.query.filter_by(company_id=company_id)
+    if search:
+        query = query.filter(Invitation.email.ilike(f"%{search}%"))
+    if status:
+        query = query.filter_by(status=status)
+
+    total = query.count()
+    invitations = query.order_by(Invitation.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+
+    return jsonify({
+        'invitations': [inv.to_dict() for inv in invitations],
+        'total': total,
+        'page': page,
+        'per_page': per_page
+    }), 200
+
+
+@auth_bp.route('/invitations/<int:inv_id>/resend', methods=['POST'])
+@hr_manager_required
+def resend_invitation(inv_id: int):
+    """Resends an invitation with a fresh token."""
+    company_id = current_user.primary_company_id
+    invitation = Invitation.query.filter_by(id=inv_id, company_id=company_id).first()
+    if not invitation:
+        return jsonify({'error': 'Invitation not found.'}), 404
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation.token_hash = Invitation.hash_token(raw_token)
+    invitation.raw_token = raw_token
+    invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    invitation.status = InvitationStatus.PENDING.value
+    db.session.commit()
+
+    email_result = EmailService.send_invitation_email(
+        to_email=invitation.email,
+        company_name=current_user.primary_company.name,
+        role=invitation.role,
+        token=raw_token
+    )
+
+    AuditService.log_event(
+        action="INVITATION_RESENT",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="invitation",
+        entity_id=invitation.id,
+        details={'recipient_email': invitation.email}
+    )
+
+    frontend_url = current_app.config.get('FRONTEND_BASE_URL', 'http://localhost:5173')
+    invite_url = f"{frontend_url}/accept-invitation?token={raw_token}"
+
+    return jsonify({
+        'message': 'Invitation re-sent successfully.',
+        'email_status': email_result,
+        'token': raw_token,
+        'invitation_link': f"/accept-invitation?token={raw_token}",
+        'full_invite_url': invite_url,
+        'invitation': invitation.to_dict(),
+        'email_sent': email_result.get('delivered', False)
+    }), 200
+
+
+@auth_bp.route('/invitations/<int:inv_id>/revoke', methods=['POST'])
+@hr_manager_required
+def revoke_invitation(inv_id: int):
+    """Revokes a pending invitation."""
+    company_id = current_user.primary_company_id
+    invitation = Invitation.query.filter_by(id=inv_id, company_id=company_id).first()
+    if not invitation:
+        return jsonify({'error': 'Invitation not found.'}), 404
+
+    invitation.status = InvitationStatus.REVOKED.value
+    db.session.commit()
+
+    AuditService.log_event(
+        action="INVITATION_REVOKED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="invitation",
+        entity_id=invitation.id,
+        details={'recipient_email': invitation.email}
+    )
+
+    return jsonify({'message': 'Invitation revoked.'}), 200
+
+
+@auth_bp.route('/invitation-details', methods=['GET'])
+@auth_bp.route('/invitations/validate/<path:token>', methods=['GET'])
+def get_invitation_details(token=None):
+    """
+    Validates an invitation token and returns non-sensitive metadata for onboarding form.
+    Supports token passed via path parameter or ?token= query parameter.
+    Flexible matching supports both raw token and SHA-256 token hash.
+    """
+    if not token:
+        token = request.args.get('token', '').strip() or request.args.get('t', '').strip()
+    else:
+        token = token.strip()
+
+    if not token:
+        return jsonify({'error': 'Token is required.', 'valid': False}), 400
+
+    token_hash = Invitation.hash_token(token)
+    invitation = Invitation.query.filter(
+        db.or_(
+            Invitation.token_hash == token_hash,
+            Invitation.token_hash == token,
+            Invitation.raw_token == token
+        )
+    ).first()
+
+    if not invitation:
+        return jsonify({'error': 'Invalid invitation token.', 'valid': False}), 404
+
+    if invitation.status == InvitationStatus.ACCEPTED.value:
+        return jsonify({
+            'error': 'This invitation has already been accepted. Please sign in to your workspace.',
+            'valid': False,
+            'is_accepted': True
+        }), 400
+
+    if invitation.status == InvitationStatus.REVOKED.value:
+        return jsonify({
+            'error': 'This invitation token was replaced by a newer invitation. Please check your latest email or request a resend.',
+            'valid': False,
+            'is_revoked': True
+        }), 400
+
+    if invitation.expires_at and invitation.expires_at < datetime.now(timezone.utc):
+        return jsonify({
+            'error': 'This invitation token has expired. Please ask your company administrator to resend.',
+            'valid': False,
+            'is_expired': True
+        }), 400
+
+    inv_dict = invitation.to_dict()
+    company_name = invitation.company.name if invitation.company else 'VeriQ Workspace'
+    inv_dict['company_name'] = company_name
+
+    # Check if there is an employee profile associated with this email
+    emp = Employee.query.filter_by(company_id=invitation.company_id, email=invitation.email).first()
+    if emp:
+        inv_dict['employee_name'] = f"{emp.first_name} {emp.last_name}"
+        inv_dict['employee_code'] = emp.employee_id_number
+
+    return jsonify({
+        'valid': True,
+        'invitation': inv_dict,
+        'email': invitation.email,
+        'role': invitation.role.lower(),
+        'company_name': company_name,
+        'department_name': invitation.department.name if invitation.department else None,
+        'employee_name': inv_dict.get('employee_name')
+    }), 200
+
+
+@auth_bp.route('/users', methods=['GET'])
+@hr_manager_required
+def list_company_users():
+    """Lists active users belonging to the company for user management."""
+    company_id = current_user.primary_company_id
+    memberships = CompanyMembership.query.filter_by(company_id=company_id, is_active=True).all()
+    users_data = []
+    for m in memberships:
+        u = m.user
+        if not u:
+            continue
+        emp = u.employee_profile or Employee.query.filter_by(company_id=company_id, email=u.email).first()
+        users_data.append({
+            'id': u.id,
+            'email': u.email,
+            'full_name': u.full_name,
+            'role': (m.role or u.role).lower(),
+            'employee_code': emp.employee_id_number if emp else None,
+            'employee_name': f"{emp.first_name} {emp.last_name}" if emp else None,
+            'created_at': u.created_at.isoformat() if u.created_at else None,
+            'can_view_payroll': True,
+        })
+    return jsonify({'users': users_data, 'total': len(users_data)}), 200
+
+
+@auth_bp.route('/users/<int:user_id>/role', methods=['PUT', 'PATCH'])
+@company_admin_required
+def update_user_role(user_id: int):
+    """Updates role for a company member."""
+    company_id = current_user.primary_company_id
+    membership = CompanyMembership.query.filter_by(user_id=user_id, company_id=company_id).first()
+    if not membership:
+        return jsonify({'error': 'User not found in this company.'}), 404
+
+    data = request.get_json() or {}
+    raw_role = (data.get('role') or '').strip().lower()
+    role_map = {
+        'employee': UserRole.EMPLOYEE.value,
+        'hr_manager': UserRole.HR_MANAGER.value,
+        'admin': UserRole.COMPANY_ADMIN.value,
+        'company_admin': UserRole.COMPANY_ADMIN.value,
+        'quality_manager': UserRole.HR_MANAGER.value,
+    }
+    role = role_map.get(raw_role, raw_role.upper())
+
+    if role not in [UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value]:
+        return jsonify({'error': f"Invalid role '{raw_role}'."}), 400
+
+    membership.role = role
+    if membership.user:
+        membership.user.role = role
+    db.session.commit()
+
+    return jsonify({
+        'message': f'Role updated successfully to {role}.',
+        'role': role
+    }), 200
+
+
+@auth_bp.route('/accept-invitation', methods=['POST'])
+@auth_bp.route('/register/employee', methods=['POST'])
+@auth_bp.route('/register/hr-manager', methods=['POST'])
+@auth_bp.route('/register/data-quality-analyst', methods=['POST'])
+def accept_invitation():
+    """
+    Onboards an invited user with their chosen password, creates User,
+    assigns CompanyMembership, links employee record if exists, and marks invitation accepted.
+    Supports both /accept-invitation and /register/* endpoint paths.
+    """
+    data = request.get_json() or {}
+    token = (data.get('token') or data.get('invitation_token') or '').strip()
+    full_name = (data.get('full_name') or '').strip()
+    password = data.get('password')
+    phone = (data.get('phone') or '').strip()
+    raw_country = (data.get('phone_country') or data.get('country') or 'US').strip()
+    country_code_map = {
+        'India': 'IN', 'United States': 'US', 'United Kingdom': 'GB', 'Canada': 'CA',
+        'Australia': 'AU', 'Germany': 'DE', 'France': 'FR'
+    }
+    phone_country = country_code_map.get(raw_country, raw_country.upper()[:10])
+
+    if not token:
+        return jsonify({'error': 'Invitation token is required.'}), 400
+    if not full_name:
+        return jsonify({'error': 'Full name is required.'}), 400
+    if not password or len(password) < 8:
+        return jsonify({'error': 'Password must be at least 8 characters long.'}), 400
+
+    token_hash = Invitation.hash_token(token)
+    invitation = Invitation.query.filter(
+        db.or_(
+            Invitation.token_hash == token_hash,
+            Invitation.token_hash == token,
+            Invitation.raw_token == token
+        )
+    ).first()
+
+    if not invitation:
+        return jsonify({'error': 'Invalid invitation token. Please check the invitation email received.'}), 400
+
+    if invitation.status == InvitationStatus.ACCEPTED.value:
+        return jsonify({'error': 'This invitation token has already been accepted. Please sign in to your workspace.'}), 400
+
+    if invitation.expires_at and invitation.expires_at < datetime.now(timezone.utc):
+        return jsonify({'error': 'This invitation token has expired. Please ask your administrator to resend.'}), 400
+
+    try:
+        user = User.query.filter_by(email=invitation.email).first()
+        if not user:
+            user = User(
+                email=invitation.email,
+                full_name=full_name,
+                role=invitation.role,
+                phone=phone or None,
+                phone_country=phone_country,
+                is_email_verified=True,  # Proved mailbox ownership by receiving the invitation token
+                is_active=True
+            )
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+        else:
+            user.set_password(password)
+            user.full_name = full_name
+            user.role = invitation.role
+            user.is_email_verified = True
+            user.is_active = True
+            if phone:
+                user.phone = phone
+                user.phone_country = phone_country
+
+        # Add company membership
+        membership = CompanyMembership.query.filter_by(user_id=user.id, company_id=invitation.company_id).first()
+        if not membership:
+            membership = CompanyMembership(
+                user_id=user.id,
+                company_id=invitation.company_id,
+                role=invitation.role,
+                is_active=True
+            )
+            db.session.add(membership)
+
+        # Mark invitation accepted
+        invitation.status = InvitationStatus.ACCEPTED.value
+        invitation.accepted_at = datetime.now(timezone.utc)
+
+        # Check if employee record already exists with this email in the company
+        employee = Employee.query.filter_by(company_id=invitation.company_id, email=invitation.email).first()
+        if employee:
+            employee.user_id = user.id
+
+        db.session.commit()
+        login_user(user)
+
+        AuditService.log_event(
+            action="INVITATION_ACCEPTED",
+            actor=user,
+            company_id=invitation.company_id,
+            entity_type="user",
+            entity_id=user.id,
+            details={'role': invitation.role, 'email': user.email}
+        )
+
+        return jsonify({
+            'message': 'Welcome to VeriQ! Your account is ready.',
+            'user': user.to_dict()
+        }), 201
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': f'Failed to accept invitation: {str(e)}'}), 500
+
+
+# =====================================================================
+# PHONE VALIDATION & OTP
+# =====================================================================
+
+@auth_bp.route('/phone/validate', methods=['POST'])
+def validate_phone():
+    """Validates phone number using Google's libphonenumber."""
+    data = request.get_json() or {}
+    phone = data.get('phone', '')
+    country = data.get('country', 'US')
+    res = PhoneService.validate_and_normalize(phone, country)
+    return jsonify(res), (200 if res['valid'] else 400)
+
+
+@auth_bp.route('/phone/send-otp', methods=['POST'])
+@auth_required
+def send_otp():
+    """Generates and sends a 6-digit OTP code to the specified phone number."""
+    data = request.get_json() or {}
+    phone = data.get('phone', '')
+    country = data.get('country', 'US')
+    res = PhoneService.generate_and_send_otp(current_user.id, phone, country)
+    return jsonify(res), (200 if res['success'] else 400)
+
+
+@auth_bp.route('/phone/verify-otp', methods=['POST'])
+@auth_required
+def verify_otp():
+    """Verifies user-submitted OTP code and updates user/employee verified state."""
+    data = request.get_json() or {}
+    phone = data.get('phone', '')
+    otp_code = data.get('otp', '')
+    country = data.get('country', 'US')
+
+    res = PhoneService.verify_otp(phone, otp_code, country)
+    if res['success']:
+        current_user.phone = res['phone']
+        current_user.phone_country = country
+        current_user.is_phone_verified = True
+        if current_user.employee_profile:
+            current_user.employee_profile.phone = res['phone']
+            current_user.employee_profile.is_phone_verified = True
+        db.session.commit()
+
+        AuditService.log_event(
+            action="PHONE_VERIFIED",
+            actor=current_user,
+            details={'phone': res['phone']}
+        )
+
+    return jsonify(res), (200 if res['success'] else 400)

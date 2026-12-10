@@ -1,264 +1,194 @@
-<div align="center">
+# VeriQ — Accurate Data. Smarter Decisions.
 
-# VeriQ
-### The Science of Data Accuracy
-*Full-Stack Employee Management and Total Quality Management (TQM) System*
-
-[![Python](https://img.shields.io/badge/Python-3.14-24152F?logo=python&logoColor=D7FF64)](https://python.org)
-[![Flask](https://img.shields.io/badge/Flask-3.0.3-24152F?logo=flask&logoColor=D7FF64)](https://flask.palletsprojects.com)
-[![React](https://img.shields.io/badge/React-18.3.1-24152F?logo=react&logoColor=58D6C5)](https://react.dev)
-[![Vite](https://img.shields.io/badge/Vite-5.4-24152F?logo=vite&logoColor=B9A3FF)](https://vitejs.dev)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-24152F?logo=tailwindcss&logoColor=58D6C5)](https://tailwindcss.com)
-[![SQLite](https://img.shields.io/badge/SQLite-3-24152F?logo=sqlite&logoColor=D7FF64)](https://sqlite.org)
-[![Pytest](https://img.shields.io/badge/Pytest-23%20Passed-24152F?logo=pytest&logoColor=D7FF64)](https://pytest.org)
-
-</div>
+> **Enterprise SaaS Platform Focused on Workforce Data Accuracy, Total Quality Management (TQM), and Governed Payroll Operations.**
 
 ---
 
-## 📌 Project Overview
+## 1. Architectural Highlights
 
-**VeriQ** ("The Science of Data Accuracy") is a full-stack academic capstone web application engineered for the topic:
-
-> *"Employee Management System — Improving Data Accuracy Using Total Quality Management Techniques."*
-
-Rather than serving as a generic administrative dashboard or prototype, VeriQ applies formal quality engineering methodologies (Shewhart/Deming PDCA Cycle, Ishikawa Root Cause Analysis, and Pareto 80/20 Defect Prioritization) to workforce data governance. It pairs a **Python Flask + SQLAlchemy** backend with an editorial-inspired **React 18 + Vite + Tailwind CSS** frontend.
-
----
-
-## 🎨 Unique Visual Identity & Palette
-
-VeriQ is designed following an **"Editorial Dashboard meets Modern Data Intelligence Platform"** aesthetic:
-
-| Color Name | Hex Code | Primary Usage |
-|------------|----------|---------------|
-| **Warm Ivory** | `#F8F5ED` | Primary light canvas background |
-| **Deep Plum** | `#24152F` | Sidebar navigation, featured dark panels |
-| **Electric Lime** | `#D7FF64` | Primary call-to-actions, vital indicators |
-| **Vivid Coral** | `#FF735C` | Anomaly warnings, invalid field states |
-| **Lavender** | `#B9A3FF` | Analytical charts, TQM distributions |
-| **Teal** | `#58D6C5` | Certified valid records, successful audits |
-| **Charcoal** | `#29272D` | High-contrast typography |
-| **Muted Grey** | `#817C85` | Subtitles, borders, monospaced metadata |
+* **Primary Database Engine:** PostgreSQL 16 with fully normalized relational schema, foreign keys, unique constraints, and ACID transactions.
+* **Backend Architecture:** Flask REST API (Python 3.14) with SQLAlchemy 2.0 ORM, Alembic migrations, Pytest automated testing suite.
+* **Frontend Architecture:** React 18, TypeScript, Vite, React Router, Tailwind CSS, Recharts for analytics, Lucide icons.
+* **Design System:** Powder Blue + Teal palette supporting Light Mode (`#F5F9FF`, `#EAF3FF`, `#356AE6`, `#138A83`), Dark Mode (`#101522`, `#171F30`, `#7AA2FF`, `#55C7BA`), and System preference persistence.
+* **Multi-Tenant Security:** Strict isolation by `company_id` enforced on every SQL query and sensitive API endpoint. Zero cross-tenant data leakage.
+* **Truthful Operations:** No fabricated analytics, placeholder buttons, or hardcoded charts. Every metric is computed dynamically from real database records.
 
 ---
 
-## 📐 System Architecture
+## 2. Four Application Roles & Permission Matrix
 
-```mermaid
-flowchart LR
-    subgraph Frontend["React 18 Frontend (:5173)"]
-        UI[Editorial UI Components]
-        Context[Auth & Theme Context]
-        Router[React Router v6]
-        Recharts[Recharts Visualizations]
-    end
+VeriQ implements four backend-enforced roles with strict multi-tenant isolation:
 
-    subgraph Backend["Flask REST API (:5000)"]
-        Routes[API Blueprint Routes]
-        Services[TQM & Validation Engine]
-        Auth[Flask-Login Session Auth]
-        ORM[SQLAlchemy Models]
-    end
-
-    subgraph Storage["Persistent Store"]
-        SQLite[(SQLite veriq.db)]
-    end
-
-    UI --> Context --> Router
-    Router --> Recharts
-    Router -->|Proxy /api/*| Routes
-    Routes --> Services --> ORM
-    Routes --> Auth --> ORM
-    ORM --> SQLite
-```
+| Capability | Platform Super Admin | Company Admin | HR Manager | Employee |
+| :--- | :---: | :---: | :---: | :---: |
+| **Monitor Company Registration Date/Time & Approve Tenants** | ✅ | ❌ | ❌ | ❌ |
+| **Platform Activity & System Health (Tenant Privacy Shield)** | ✅ | ❌ | ❌ | ❌ |
+| **Manage Company Settings & Workspace Profile** | ❌ | ✅ | ❌ | ❌ |
+| **Invite HR Managers & Employees (32-Char Tokens)** | ❌ | ✅ | ✅ (Employees) | ❌ |
+| **Department & Division Hierarchy Management** | ❌ | ✅ | ✅ | ❌ |
+| **Approval Center (Four-Eyes Maker-Checker & Diff Viewer)** | ❌ | ✅ (Approve/Reject) | 📝 (Submit) | ❌ |
+| **Manage Employee Records & Directory** | ❌ (Privacy) | ✅ | 📝 (Governed) | ❌ |
+| **Execute Validation Lab (15 Rules)** | ❌ | ✅ | ✅ | ❌ |
+| **Defect Triage & Root Cause Correction** | ❌ | ✅ | ✅ | ❌ |
+| **Review & Approve Correction Requests** | ❌ | ✅ | ✅ | ❌ |
+| **Run Decimal-Safe Payroll Calculations** | ❌ (Privacy) | ✅ | ✅ | ❌ |
+| **Approve & Finalize Payroll Cycles** | ❌ (Privacy) | ✅ | ❌ | ❌ |
+| **Record Payment Transactions (ACH/Wire)** | ❌ | ✅ | ✅ | ❌ |
+| **TQM Studio (PDCA, Fishbone, Pareto 80/20)** | ❌ | ✅ | ✅ | ❌ |
+| **View Company Audit Trail & System Health Monitor** | ❌ | ✅ | ✅ (Company events) | ❌ |
+| **View Personal Profile & Quality Score** | ❌ | ✅ | ✅ | ✅ |
+| **Submit Profile Correction Requests** | ❌ | ❌ | ❌ | ✅ |
+| **Access Personal Payslips & Payment Status** | ❌ (Privacy) | ❌ | ❌ | ✅ (Strictly Own) |
 
 ---
 
-## 📊 Transparent Data Quality Formulas
+## 3. Core Functional Modules
 
-Every metric displayed in VeriQ is calculated mathematically from persistent database records:
+### A. Validation Lab (15 PostgreSQL Rules)
+Executes 15 comprehensive data quality rules against live workforce records:
+1. `NAME_NOT_EMPTY`: Mandatory first & last name.
+2. `NAME_VALID`: RFC-compliant alphabetic name characters.
+3. `EMAIL_NOT_EMPTY`: Mandatory email.
+4. `EMAIL_RFC5322`: RFC-5322 syntax validation.
+5. `EMAIL_UNIQUE`: Company-scoped unique email check.
+6. `EMAIL_VERIF`: Verification check for active user accounts.
+7. `PHONE_NOT_EMPTY`: Mandatory phone.
+8. `PHONE_VALID`: Google libphonenumber country-aware format validation.
+9. `PHONE_E164`: E.164 normalization compliance.
+10. `SALARY_NOT_EMPTY`: Mandatory base compensation.
+11. `SALARY_VALID`: Non-negative decimal validation.
+12. `SALARY_BOUNDS`: Sensible compensation bounds ($12,000 to $1,000,000/yr).
+13. `JOIN_DATE_NOT_EMPTY`: Mandatory employment start date.
+14. `JOIN_DATE_PAST`: Prevents invalid future start dates.
+15. `DEPT_EXISTS`: Referential foreign key integrity check.
 
-$$\text{Overall Score} = (\text{Completeness} \times 0.35) + (\text{Validity} \times 0.30) + (\text{Uniqueness} \times 0.20) + (\text{Consistency} \times 0.15)$$
+**Authoritative Metrics:**
+* $\text{Record Validity Rate} = \frac{\text{Fully Valid Records}}{\text{Total Evaluated Records}} \times 100\%$
+* $\text{Check Pass Rate} = \frac{\text{Passed Checks}}{\text{Total Checks Evaluated}} \times 100\%$
 
-1. **Completeness ($35\%$)**:
-   $$\text{Completeness \%} = \frac{\text{Populated Mandatory Fields}}{\text{Total Records} \times 8} \times 100$$
-2. **Validity ($30\%$)**:
-   $$\text{Validity \%} = \frac{\text{Records Passing Format & Range Constraints}}{\text{Total Records}} \times 100$$
-   *(Email RFC-5322 regex, 7–15 digit phone bounds, salary $> 0$, joining date $\le$ today)*
-3. **Uniqueness ($20\%$)**:
-   $$\text{Uniqueness \%} = \frac{\text{Distinct Email Identifiers}}{\text{Total Records}} \times 100$$
-4. **Consistency ($15\%$)**:
-   $$\text{Consistency \%} = \frac{\text{Records with Valid Active Department FK}}{\text{Total Records}} \times 100$$
+### B. Defect Management & Revalidation
+* Automated defect recording upon validation failures with severity (`critical`, `high`, `medium`, `low`) and category (`completeness`, `validity`, `uniqueness`, `consistency`, `conformance`, `logical bounds`).
+* One-click revalidation workflow: when an employee record is corrected, re-running validation automatically marks defects resolved and updates the audit trail.
+
+### C. Decimal-Safe Enterprise Payroll
+* Python `Decimal` fixed-point arithmetic (`ROUND_HALF_UP`) preventing floating-point rounding errors.
+* Multi-currency support (USD, INR, GBP, EUR) without mixed conversions.
+* Governed 5-stage lifecycle state machine:
+  $$\text{Draft} \longrightarrow \text{Calculated} \longrightarrow \text{Review} \longrightarrow \text{Approved (Admin)} \longrightarrow \text{Finalized (Admin)}$$
+* Payslip generation upon finalization with employee-level isolation (`/api/payroll/payslips`).
+* Payment status tracking (`unpaid`, `pending`, `paid`, `failed`) with transaction references.
+
+### D. TQM Studio (Total Quality Management)
+* **Shewhart/Deming PDCA Cycles:** Track quality initiatives through Plan, Do, Check, and Act phases with quantitative target metrics.
+* **Ishikawa (Fishbone) 6Ms Diagram:** Root-cause analysis across People, Process, Technology, Data Entry, Policies, and Environment.
+* **Pareto 80/20 Analysis:** Dynamically calculates defect frequencies and identifies the "vital few" root causes from actual PostgreSQL defects.
+* **Continuous Improvement Initiatives:** Action items, assigned owners, and deadline milestones.
+
+### E. Resilient Audit Trail
+* Database transaction logging for all identity, workforce, payroll, and configuration mutations.
+* Sensitive data redaction (passwords, tokens, OTPs never stored in logs).
+* **Durable JSONL Outbox Fallback:** If the primary database experiences connection issues, audit events divert to a local protected JSONL file (`instance/audit_fallback.jsonl`).
+* Subsystem Health Monitoring (`HEALTHY`, `DEGRADED`, `FAILING`) exposed to Company Admins.
+* Administrative recovery replay endpoint (`POST /api/audit/replay`) restoring buffered events once database connectivity is re-established.
 
 ---
 
-## 🚀 Getting Started & Installation
+## 4. Setup & Installation Guide
 
 ### Prerequisites
-- **Node.js**: v18+ (tested on v24.18)
-- **Python**: v3.11+ (tested on v3.14.6)
-- **npm**: v9+ (tested on v11.16)
+* Windows 10/11, macOS, or Linux
+* Python 3.11+
+* Node.js 18+ and npm
+* PostgreSQL 15+ (Portable PostgreSQL 16 is bundled in `scratch/pgsql_extracted`)
 
-### 1. Backend Setup & Startup
+### A. PostgreSQL Database Setup
+If using the portable PostgreSQL server in user space:
+```powershell
+# Start PostgreSQL daemon
+& "C:\Users\ANUSHKA GOSWAMI\.gemini\antigravity\scratch\pgsql_extracted\pgsql\bin\postgres.exe" -D "C:\Users\ANUSHKA GOSWAMI\.gemini\antigravity\scratch\pgsql_data"
+```
+Ensure databases `veriq` and `veriq_test` exist:
+```powershell
+& "C:\Users\ANUSHKA GOSWAMI\.gemini\antigravity\scratch\pgsql_extracted\pgsql\bin\createdb.exe" -U postgres -p 5432 veriq
+& "C:\Users\ANUSHKA GOSWAMI\.gemini\antigravity\scratch\pgsql_extracted\pgsql\bin\createdb.exe" -U postgres -p 5432 veriq_test
+```
 
-```bash
-cd backend
-
-# Create virtual environment
-python -m venv venv
+### B. Backend Setup
+```powershell
+cd veriq\backend
 
 # Activate virtual environment
-# Windows (PowerShell):
 .\venv\Scripts\Activate.ps1
-# Linux/macOS:
-source venv/bin/activate
 
 # Install dependencies
 pip install -r requirements.txt
 
-# Initialize database & seed 15 fictional demo employees
-python seed_data.py --reset
+# Initialize database schema and 15 validation rules
+python run.py init-db
 
-# Run backend development server (starts on http://localhost:5000)
+# Run backend development server (Port 5000)
 python run.py
 ```
 
-### 2. Frontend Setup & Startup
+### C. Frontend Setup
+```powershell
+cd veriq\frontend
 
-```bash
-cd frontend
-
-# Install packages (already installed in workspace)
+# Install dependencies
 npm install
 
-# Start Vite development server (starts on http://localhost:5173)
+# Run Vite development server (Port 5173)
 npm run dev
 
 # Or build for production
 npm run build
 ```
 
----
+### D. Running Tests
+```powershell
+# Run backend pytest suite (16 test cases, 100% pass)
+pytest backend/tests -v
 
-## 🔑 Demo Credentials
-
-| Role | Email | Password | Access Level |
-|------|-------|----------|--------------|
-| **Chief Quality Officer** | `admin@veriq.demo` | `Admin@123` | Full Administrative & TQM Control |
-
----
-
-## 🧪 Automated Testing Suite
-
-VeriQ includes an automated **Pytest** suite covering 23 unit and integration test cases across authentication, employee CRUD, boundary validation, and TQM Pareto distributions:
-
-```bash
-cd backend
-.\venv\Scripts\pytest -v
+# Run live end-to-end multi-tenant lifecycle integration test
+python scratch/test_live_e2e.py
 ```
 
-### Test Coverage Highlights:
-- `test_unauthorized_access_protected_endpoint`: Verifies HTTP 401 on unauthenticated access
-- `test_login_success`: Validates session cookie issuance and credential checks
-- `test_duplicate_email_rejection`: Prevents duplicate email collision (HTTP 422)
-- `test_negative_salary_rejection`: Enforces positive remuneration boundaries
-- `test_future_joining_date_rejection`: Prevents anomalous future joining dates
-- `test_audit_log_generated_on_create`: Verifies transaction-bound audit logging
-- `test_csv_export` & `test_csv_import_with_validation`: Tests CSV formula injection protection
-- `test_tqm_pareto_distribution`: Verifies cumulative 80/20 curve calculations
+---
+
+## 5. Security & Verification Transparency
+
+* **Email Verification:** Truthful SMTP service. In development/testing environments without SMTP credentials, raw verification tokens are logged safely to the server console for transparency without failing or fabricating deliveries.
+* **Phone & SMS OTP:** Integrates Google's `phonenumbers` library for country code validation and E.164 normalization. OTP operations transparently inform users whether external SMS gateways are active or operating in development mock mode.
+* **CSV Formula Injection:** All tabular data exports sanitize cells beginning with `=`, `+`, `-`, or `@` to neutralize DDE formula execution in spreadsheet applications.
 
 ---
 
-## 📁 Project Directory Structure
+## 6. Directory Structure
 
 ```
 veriq/
 ├── backend/
 │   ├── app/
-│   │   ├── models/          # User, Department, Employee, AuditLog, DataQuality
-│   │   ├── routes/          # Auth, Employees, Quality, TQM, Validation, Reports, Settings
-│   │   ├── services/        # Validation engine, Quality calculations, Audit logger
-│   │   ├── utils/           # CSV helper with formula injection prevention
-│   │   └── __init__.py      # Flask app factory, CORS, and login manager
-│   ├── tests/               # 23 automated Pytest cases
-│   ├── config.py            # Development, Testing, and Production environments
-│   ├── requirements.txt     # Locked backend dependencies
-│   ├── run.py               # WSGI server entry point
-│   ├── seed_data.py         # 15 fictional employees & targets seed script
-│   └── .env.example         # Template for environment secrets
+│   │   ├── models/            # 30 SQLAlchemy models (Company, User, Employee, Payroll, TQM, etc.)
+│   │   ├── routes/            # REST API blueprints (auth, employees, departments, payroll, etc.)
+│   │   ├── services/          # Audit, Email, Phone, Validation Engine, Payroll services
+│   │   └── utils/             # RBAC decorators, CSV sanitization, phone normalizers
+│   ├── migrations/            # Alembic database migrations
+│   ├── tests/                 # Pytest test suite (16 tests)
+│   ├── config.py              # PostgreSQL database & security configuration
+│   └── run.py                 # Application entrypoint & CLI commands
 ├── frontend/
 │   ├── src/
-│   │   ├── components/ui/   # Button, Input, Modal, Badge, Card, Pagination, EmptyState
-│   │   ├── context/         # AuthContext, ThemeContext, ToastContext
-│   │   ├── layouts/         # Shared AppLayout with collapsible Deep Plum sidebar
-│   │   ├── pages/           # Login, Dashboard, Employees, Quality, ValidationLab, TQMStudio, AuditTrail, Reports, Settings
-│   │   ├── services/        # Axios API client layer
-│   │   ├── App.jsx          # Protected routing setup
-│   │   ├── index.css        # Warm Ivory design tokens and Tailwind utilities
-│   │   └── main.jsx         # React DOM entry point
-│   ├── tailwind.config.js   # VeriQ custom color palette and font definitions
-│   └── vite.config.js       # Vite proxy to Flask (:5000)
+│   │   ├── components/        # Powder Blue / Teal UI design system & navigation
+│   │   ├── context/           # AuthContext (4 roles), ThemeContext, ToastContext
+│   │   ├── layouts/           # AppLayout, Sidebar, Topbar
+│   │   ├── pages/             # Dashboard, SuperAdmin, ApprovalCenter, Employees, Payroll, TQM, etc.
+│   │   ├── services/          # Unified Axios API clients
+│   │   └── utils/             # Country metadata, libphonenumber, currency formatters
+│   ├── package.json
+│   ├── tailwind.config.js
+│   └── vite.config.js
 ├── docs/
-│   ├── project-report.md    # Formal TQM academic project report
-│   ├── presentation-outline.md # 8-10 slide conference/viva presentation
-│   └── testing-checklist.md # Comprehensive manual testing checklist
-└── README.md                # Comprehensive documentation
+│   └── reviews/               # Reviews 1–4 PPTX, Stakeholder Excel, FMEA (RPN) Excel, HOQ Excel
+└── README.md
 ```
-
----
-
-## 🎓 Academic Viva Questions & Answers
-
-### Q1: What makes VeriQ a TQM system rather than a generic CRUD dashboard?
-**A:** Traditional CRUD systems only store and retrieve data. VeriQ incorporates Deming's **Plan-Do-Check-Act (PDCA)** methodology:
-1. **Plan:** Establishes organizational Quality Targets in database settings.
-2. **Do:** Applies strict client-side masks and server-side validation models upon ingestion.
-3. **Check:** Automatically runs quality scans calculating Completeness, Validity, Uniqueness, and Consistency, visualizing anomalies via Pareto charts.
-4. **Act:** Facilitates defect remediation workflows and logs immutable audit trails to prevent recurring errors.
-
-### Q2: How does VeriQ prevent formula injection in CSV operations?
-**A:** When exporting or importing CSV files, any field beginning with spreadsheet formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`) is automatically sanitized by prefixing an apostrophe (`'`), neutralizing executable Excel/Calc macros while preserving the raw text.
-
-### Q3: How are the Data Quality Scores calculated?
-**A:** Rather than using static mock numbers, the backend executes relational queries evaluating all mandatory fields across all records:
-- $\text{Completeness} = \frac{\text{Populated Fields}}{\text{Total Examined}} \times 100$
-- $\text{Validity} = \frac{\text{Records passing RFC regex, phone length, positive salary, past dates}}{\text{Total Records}} \times 100$
-- Composite Index: $(\text{Completeness} \times 0.35) + (\text{Validity} \times 0.30) + (\text{Uniqueness} \times 0.20) + (\text{Consistency} \times 0.15)$.
-
----
-
-## 🗺️ 30-Commit Development Roadmap
-
-| # | Commit Message | Scope |
-|---|----------------|-------|
-| 1 | `feat: initialize repository and project structure` | Scaffolding |
-| 2 | `feat(config): configure environment variables and application settings` | Backend Configuration |
-| 3 | `feat(backend): configure Flask factory and extensions initialization` | App Factory & CORS |
-| 4 | `feat(models): implement User and Department database models` | Relational Models |
-| 5 | `feat(models): implement Employee and AuditLog database models` | Employee & Audit Schema |
-| 6 | `feat(models): implement DataQuality and ValidationEvent models` | Quality Models |
-| 7 | `feat(services): implement multi-layer validation engine with format rules` | Validation Service |
-| 8 | `feat(services): implement immutable audit logging service` | Audit Service |
-| 9 | `feat(services): implement 4-pillar data quality scoring and scanner` | Quality Service |
-| 10 | `feat(utils): implement CSV helper with formula injection prevention` | Security & CSV Parser |
-| 11 | `feat(auth): implement session-based authentication routes` | Auth Endpoints |
-| 12 | `feat(departments): implement department management REST endpoints` | Department API |
-| 13 | `feat(employees): implement employee CRUD, search, filter, and pagination` | Employee REST API |
-| 14 | `feat(quality): implement data quality scores, scanning, and issue resolution` | Quality Center API |
-| 15 | `feat(validation): implement Validation Lab dry-run and statistics endpoints` | Validation Lab API |
-| 16 | `feat(tqm): implement TQM Pareto defect analysis and PDCA endpoints` | TQM Studio API |
-| 17 | `feat(audit): implement searchable and filterable audit trail routes` | Audit Trail API |
-| 18 | `feat(reports): implement executive summary and workforce distribution reports` | Reports API |
-| 19 | `feat(settings): implement system settings and quality target persistence` | Settings API |
-| 20 | `feat(seed): create demo seed script with fictional staff and quality targets` | Demo Database Seed |
-| 21 | `test(backend): create comprehensive pytest suite for auth, CRUD, and quality` | Automated Pytest Suite |
-| 22 | `feat(frontend): setup Vite, Tailwind design tokens, and VeriQ palette` | Design System Tokens |
-| 23 | `feat(api): create central axios API client service` | API Service Layer |
-| 24 | `feat(context): create Auth, Theme, and Toast state providers` | React Contexts |
-| 25 | `feat(ui): build reusable Button, Input, Badge, Card, Modal, and Pagination` | UI Component Library |
-| 26 | `feat(layout): implement AppLayout with collapsible sidebar and breadcrumbs` | Shared Layout |
-| 27 | `feat(views): implement Login, Dashboard, and Employees management views` | Core Views |
-| 28 | `feat(views): implement DataQuality Center and Validation Lab interactive pages` | Quality & Lab Views |
-| 29 | `feat(views): implement TQM Studio, AuditTrail, Reports, and Settings pages` | TQM, Audit, Reports Views |
-| 30 | `docs: complete institutional project report, presentation outline, checklist, and README` | Final Documentation |

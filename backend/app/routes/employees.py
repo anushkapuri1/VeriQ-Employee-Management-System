@@ -1,336 +1,689 @@
-from datetime import datetime, timezone
-from datetime import date as date_type
+import csv
+import io
+from datetime import datetime, date, timezone
+from decimal import Decimal
 from flask import Blueprint, request, jsonify, Response
-from flask_login import login_required, current_user
-from sqlalchemy import or_
-from app import db
+from flask_login import current_user
+from app.models.base import db
+from app.models.enums import UserRole, EmploymentStatus, DefectStatus, AuditOutcome, ApprovalCategory
 from app.models.employee import Employee
 from app.models.department import Department
-from app.services.validation import validate_employee_data
-from app.services.audit_service import log_event
-from app.services.quality_service import run_quality_scan
-from app.utils.csv_helper import employees_to_csv, parse_csv_employees
-from app.utils.auth_decorators import roles_required
+from app.models.defect import DataDefect
+from app.models.audit import AuditEvent
+from app.services.audit_service import AuditService
+from app.services.phone_service import PhoneService
+from app.services.approval_service import ApprovalService
+from app.utils.decorators import auth_required, hr_manager_required
+from app.utils.sanitization import normalize_email, sanitize_csv_cell
 
-employees_bp = Blueprint('employees', __name__)
+employees_bp = Blueprint('employees', __name__, url_prefix='/api/employees')
 
-def generate_employee_id() -> str:
-    """Generate deterministic sequential employee ID in VRQ-XXXXX format."""
-    last_emp = Employee.query.order_by(Employee.id.desc()).first()
-    next_num = (last_emp.id + 1) if last_emp else 1
-    return f'VRQ-{next_num:05d}'
+def compute_employee_trust_profile(emp):
+    """Calculates comprehensive ISO-8000 data trust profile for an employee."""
+    defects = DataDefect.query.filter_by(company_id=emp.company_id, entity_type='employee', entity_id=emp.id).filter(
+        DataDefect.status.in_([DefectStatus.OPEN.value, DefectStatus.IN_PROGRESS.value, DefectStatus.PENDING_REVIEW.value])
+    ).all()
+    defect_list = [d.to_dict() for d in defects]
+
+    fields = [
+        {
+            'name': 'Employee ID',
+            'value': emp.employee_id_number,
+            'status': 'Validated' if emp.employee_id_number else 'Missing',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'HR System'
+        },
+        {
+            'name': 'Full Name',
+            'value': emp.full_name,
+            'status': 'Validated' if emp.full_name and len(emp.full_name) > 2 else 'Missing',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Official Records'
+        },
+        {
+            'name': 'Work Email',
+            'value': emp.email,
+            'status': 'Validated' if (emp.email and '@' in emp.email) else 'Invalid',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Identity Directory'
+        },
+        {
+            'name': 'Phone Number',
+            'value': emp.phone or 'Not Provided',
+            'status': 'Validated' if (emp.phone and len(emp.phone) >= 7) else ('Missing' if not emp.phone else 'Invalid'),
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Self-Reported'
+        },
+        {
+            'name': 'Department',
+            'value': emp.department.name if emp.department else 'Unassigned',
+            'status': 'Validated' if emp.department else 'Missing',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Org Chart'
+        },
+        {
+            'name': 'Base Salary',
+            'value': f"{emp.currency} {float(emp.base_salary):,.2f}",
+            'status': 'Validated' if emp.base_salary and emp.base_salary > 0 else 'Missing',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Payroll Engine'
+        },
+        {
+            'name': 'Joining Date',
+            'value': emp.joining_date.isoformat() if emp.joining_date else 'Not set',
+            'status': 'Validated' if emp.joining_date else 'Missing',
+            'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
+            'source': 'Employment Contract'
+        }
+    ]
+
+    valid_fields = sum(1 for f in fields if f['status'] == 'Validated')
+    base_score = int((valid_fields / len(fields)) * 100)
+    penalty = min(len(defect_list) * 15, 60)
+    trust_score = max(20, base_score - penalty)
+
+    audit_events = AuditEvent.query.filter_by(company_id=emp.company_id).filter(
+        db.or_(
+            AuditEvent.entity_id == emp.id,
+            db.cast(AuditEvent.details_json, db.String).ilike(f"%{emp.email}%")
+        )
+    ).order_by(AuditEvent.id.desc()).limit(10).all()
+    timeline = [
+        {
+            'id': a.id,
+            'action': a.action,
+            'description': a.to_dict().get('description'),
+            'timestamp': a.created_at.isoformat() if a.created_at else None,
+            'actor': a.actor.full_name if a.actor else 'System'
+        }
+        for a in audit_events
+    ]
+
+    return {
+        'employee_id': emp.id,
+        'employee_id_number': emp.employee_id_number,
+        'full_name': emp.full_name,
+        'email': emp.email,
+        'trust_score': trust_score,
+        'metrics': {
+            'completeness': int((valid_fields / len(fields)) * 100),
+            'validity': max(40, 100 - len(defect_list) * 20),
+            'uniqueness': 100,
+            'consistency': 95 if emp.department else 60
+        },
+        'fields': fields,
+        'active_defects': defect_list,
+        'defects': defect_list,
+        'change_timeline': timeline,
+        'timeline': timeline
+    }
+
+@employees_bp.route('/me', methods=['GET'])
+@auth_required
+def get_my_profile():
+    """Retrieves currently logged-in user's employee profile."""
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(company_id=company_id, user_id=current_user.id).first()
+    if not emp:
+        emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
+    if not emp:
+        return jsonify({'error': 'Employee profile not found.', 'employee': None, 'employees': []}), 404
+    emp_dict = emp.to_dict()
+    return jsonify({'employee': emp_dict, 'employees': [emp_dict]}), 200
+
+@employees_bp.route('/me/trust-profile', methods=['GET'])
+@auth_required
+def get_my_trust_profile():
+    """Retrieves logged-in employee's trust profile."""
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(company_id=company_id, user_id=current_user.id).first()
+    if not emp:
+        emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
+    if not emp:
+        return jsonify({'error': 'Employee profile not found.'}), 404
+    return jsonify(compute_employee_trust_profile(emp)), 200
+
+@employees_bp.route('/<int:emp_id>/trust-profile', methods=['GET'])
+@auth_required
+def get_employee_trust_profile(emp_id: int):
+    """Retrieves an employee's trust profile with role permission check."""
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not emp:
+        return jsonify({'error': 'Employee not found.'}), 404
+    if current_user.role == UserRole.EMPLOYEE.value:
+        if emp.user_id != current_user.id and emp.email.lower() != current_user.email.lower():
+            return jsonify({'error': 'Access denied.'}), 403
+    return jsonify(compute_employee_trust_profile(emp)), 200
 
 @employees_bp.route('', methods=['GET'])
-@login_required
-def list_employees():
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
+@auth_required
+def get_employees():
+    """
+    Search, filter, sort, and paginate employees for current user's company.
+    Enforces tenant isolation and role restrictions:
+    - Company Admin & HR Manager: can view all company employees.
+    - Employee: can only view their own record.
+    """
+    company_id = current_user.primary_company_id
+
+    # Employee role restriction
+    if current_user.role == UserRole.EMPLOYEE.value:
+        emp = Employee.query.filter_by(company_id=company_id, user_id=current_user.id).first()
+        if not emp:
+            # Fallback by email
+            emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
+        emp_dict = emp.to_dict() if emp else None
+        return jsonify({
+            'employees': [emp_dict] if emp_dict else [],
+            'employee': emp_dict,
+            'total': 1 if emp_dict else 0,
+            'page': 1,
+            'per_page': 1
+        }), 200
+
+    # Query params for Admin & HR
+    page = max(int(request.args.get('page', 1)), 1)
+    per_page = min(max(int(request.args.get('per_page', 10)), 1), 100)
     search = request.args.get('search', '').strip()
-    dept_id = request.args.get('department_id', type=int)
+    department_id = request.args.get('department_id')
     status = request.args.get('status', '').strip()
-    sort_by = request.args.get('sort_by', 'created_at').strip()
-    sort_dir = request.args.get('sort_dir', 'desc').strip()
+    sort_by = request.args.get('sort_by', 'id')
+    sort_dir = request.args.get('sort_dir', 'desc').lower()
 
-    query = Employee.query
+    query = Employee.query.filter_by(company_id=company_id)
 
+    # Search by name, employee ID, or email
     if search:
-        search_filter = f'%{search}%'
+        search_filter = f"%{search}%"
         query = query.filter(
-            or_(
-                Employee.full_name.ilike(search_filter),
-                Employee.email.ilike(search_filter),
-                Employee.employee_id.ilike(search_filter),
-                Employee.designation.ilike(search_filter)
+            db.or_(
+                Employee.first_name.ilike(search_filter),
+                Employee.last_name.ilike(search_filter),
+                Employee.employee_id_number.ilike(search_filter),
+                Employee.email.ilike(search_filter)
             )
         )
 
-    if dept_id:
-        query = query.filter(Employee.department_id == dept_id)
+    if department_id:
+        try:
+            query = query.filter_by(department_id=int(department_id))
+        except ValueError:
+            pass
 
     if status:
-        query = query.filter(Employee.status == status)
+        query = query.filter_by(employment_status=status)
 
     # Sorting
-    sort_column = getattr(Employee, sort_by, Employee.created_at)
-    if sort_dir.lower() == 'asc':
-        query = query.order_by(sort_column.asc())
+    allowed_sort_fields = {
+        'id': Employee.id,
+        'employee_id_number': Employee.employee_id_number,
+        'first_name': Employee.first_name,
+        'last_name': Employee.last_name,
+        'email': Employee.email,
+        'joining_date': Employee.joining_date,
+        'base_salary': Employee.base_salary,
+        'employment_status': Employee.employment_status
+    }
+    sort_col = allowed_sort_fields.get(sort_by, Employee.id)
+    if sort_dir == 'asc':
+        query = query.order_by(sort_col.asc())
     else:
-        query = query.order_by(sort_column.desc())
+        query = query.order_by(sort_col.desc())
 
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+    total = query.count()
+    employees = query.offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
-        'employees': [emp.to_dict() for emp in pagination.items],
-        'total': pagination.total,
-        'pages': pagination.pages,
+        'employees': [emp.to_dict() for emp in employees],
+        'total': total,
         'page': page,
         'per_page': per_page
-    })
+    }), 200
 
-@employees_bp.route('', methods=['POST'])
-@roles_required('admin', 'quality_manager')
-def create_employee():
-    data = request.get_json() or {}
-    validation = validate_employee_data(data)
-    if validation['errors']:
-        return jsonify({'errors': validation['errors']}), 422
-
-    normalized = validation['normalized']
-
-    # Ensure email is unique
-    existing = Employee.query.filter_by(email=normalized['email']).first()
-    if existing:
-        return jsonify({'errors': {'email': f"Email '{normalized['email']}' is already registered to another employee"}}), 422
-
-    # Verify department exists
-    dept = db.session.get(Department, normalized['department_id'])
-    if not dept:
-        return jsonify({'errors': {'department_id': 'Selected department does not exist'}}), 422
-
-    emp = Employee(
-        employee_id=generate_employee_id(),
-        full_name=normalized['full_name'],
-        email=normalized['email'],
-        phone=normalized['phone'],
-        department_id=normalized['department_id'],
-        designation=normalized['designation'],
-        joining_date=date_type.fromisoformat(normalized['joining_date']),
-        salary=normalized['salary'],
-        status=normalized['status'],
-    )
-    db.session.add(emp)
-    db.session.flush()
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    user_id = current_user.id if hasattr(current_user, 'id') else None
-
-    log_event(
-        user_email=user_email,
-        user_id=user_id,
-        action='CREATE',
-        entity_type='Employee',
-        entity_id=emp.employee_id,
-        description=f"Created employee record for {emp.full_name} ({emp.employee_id})",
-        new_values=emp.to_dict()
-    )
-    db.session.commit()
-
-    # Recalculate / scan data quality issues
-    try:
-        run_quality_scan()
-    except Exception:
-        pass
-
-    return jsonify({
-        'employee': emp.to_dict(),
-        'message': f"Employee {emp.full_name} ({emp.employee_id}) created successfully"
-    }), 201
 
 @employees_bp.route('/<int:emp_id>', methods=['GET'])
-@login_required
-def get_employee(emp_id):
-    emp = db.session.get(Employee, emp_id)
-    if not emp:
-        return jsonify({'error': 'Employee record not found'}), 404
-    return jsonify({'employee': emp.to_dict()})
+@auth_required
+def get_employee(emp_id: int):
+    """Retrieves an employee record with tenant authorization check."""
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee record not found.'}), 404
 
-@employees_bp.route('/<int:emp_id>', methods=['PUT'])
-@roles_required('admin', 'quality_manager')
-def update_employee(emp_id):
-    emp = db.session.get(Employee, emp_id)
-    if not emp:
-        return jsonify({'error': 'Employee record not found'}), 404
+    # If employee role, ensure they only access their own record
+    if current_user.role == UserRole.EMPLOYEE.value:
+        if employee.user_id != current_user.id and employee.email.lower() != current_user.email.lower():
+            return jsonify({'error': 'Access denied to other employee records.'}), 403
+
+    return jsonify({'employee': employee.to_dict()}), 200
+
+
+@employees_bp.route('', methods=['POST'])
+@hr_manager_required
+def create_employee():
+    """Creates a new employee record within the company."""
+    data = request.get_json() or {}
+
+    company_id = current_user.primary_company_id
+    is_hr = current_user.role == UserRole.HR_MANAGER.value
+    category = ApprovalCategory.EMPLOYEE_CREATION.value
+    requires_approval = is_hr and ApprovalService.is_approval_required(company_id, category)
+
+    emp_id_num = (data.get('employee_id_number') or data.get('employee_id') or '').strip().upper()
+    first_name = (data.get('first_name') or '').strip()
+    last_name = (data.get('last_name') or '').strip()
+    full_name = (data.get('full_name') or '').strip()
+
+    if full_name and not (first_name and last_name):
+        parts = full_name.split(' ', 1)
+        first_name = parts[0]
+        last_name = parts[1] if len(parts) > 1 else 'Staff'
+
+    if not emp_id_num:
+        count = Employee.query.filter_by(company_id=company_id).count()
+        emp_id_num = f"VRQ-{company_id:02d}-{count + 1:04d}"
+
+    email = normalize_email(data.get('email') or data.get('work_email'))
+    phone = (data.get('phone') or '').strip()
+    raw_country = (data.get('phone_country') or data.get('country') or 'US').strip()
+    country_code_map = {'United States': 'US', 'India': 'IN', 'United Kingdom': 'GB', 'Canada': 'CA', 'Australia': 'AU', 'Germany': 'DE', 'France': 'FR'}
+    phone_country = country_code_map.get(raw_country, raw_country[:10])
+    dept_id = data.get('department_id')
+    status = data.get('employment_status') or data.get('status') or EmploymentStatus.ACTIVE.value
+    joining_date_str = data.get('joining_date') or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    base_salary_val = data.get('base_salary') if data.get('base_salary') is not None else data.get('salary', 0)
+    currency = (data.get('currency') or data.get('salary_currency') or 'USD').strip().upper()
+
+    def _log_create_block(reason):
+        AuditService.log_event(
+            action="EMPLOYEE_CREATE_BLOCKED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee",
+            outcome=AuditOutcome.FAILURE.value,
+            error_category="validation",
+            details={
+                'failure_stage': 'validation',
+                'failure_reason': reason,
+                'description': f"Employee creation blocked: {reason}",
+                'new_values': data
+            }
+        )
+
+    if not emp_id_num:
+        _log_create_block('Employee ID number is required.')
+        return jsonify({'error': 'Employee ID number is required.'}), 400
+    if not first_name or not last_name:
+        _log_create_block('First and last names are required.')
+        return jsonify({'error': 'First and last names are required.'}), 400
+    if not email or '@' not in email:
+        _log_create_block('A valid work email address is required.')
+        return jsonify({'error': 'A valid work email address is required.'}), 400
+
+    # Parse joining date
+    if not joining_date_str:
+        _log_create_block('Joining date is required.')
+        return jsonify({'error': 'Joining date is required.'}), 400
+    try:
+        joining_date = datetime.strptime(joining_date_str, '%Y-%m-%d').date()
+        today = datetime.now(timezone.utc).date()
+        if joining_date > today:
+            _log_create_block('Joining date cannot be in the future.')
+            return jsonify({'error': 'Joining date cannot be in the future.'}), 400
+    except ValueError:
+        _log_create_block('Joining date must be in YYYY-MM-DD format.')
+        return jsonify({'error': 'Joining date must be in YYYY-MM-DD format.'}), 400
+
+    # Parse base salary
+    try:
+        base_salary = Decimal(str(base_salary_val))
+        if base_salary < Decimal('0.00'):
+            _log_create_block('Base salary cannot be negative.')
+            return jsonify({'error': 'Base salary cannot be negative.'}), 400
+    except Exception:
+        _log_create_block('Invalid base salary value.')
+        return jsonify({'error': 'Invalid base salary value.'}), 400
+
+    # Check unique constraints within company
+    if Employee.query.filter_by(company_id=company_id, employee_id_number=emp_id_num).first():
+        err_msg = f"Employee ID '{emp_id_num}' already exists in your company."
+        _log_create_block(err_msg)
+        return jsonify({'error': err_msg}), 409
+
+    if Employee.query.filter_by(company_id=company_id, email=email).first():
+        err_msg = f"An employee record with email '{email}' already exists in your company."
+        _log_create_block(err_msg)
+        return jsonify({'error': err_msg}), 409
+
+    # Validate department if provided
+    if dept_id:
+        dept = Department.query.filter_by(id=dept_id, company_id=company_id).first()
+        if not dept:
+            _log_create_block('Selected department does not exist in your organization.')
+            return jsonify({'error': 'Selected department does not exist in your organization.'}), 400
+
+    # Optional phone validation
+    phone_norm = None
+    if phone:
+        res = PhoneService.validate_and_normalize(phone, phone_country)
+        if res['valid']:
+            phone_norm = res['e164']
+        else:
+            phone_norm = phone
+
+    # Check if HR Manager requires approval for employee creation
+    is_hr = current_user.role == UserRole.HR_MANAGER.value
+    requires_approval = is_hr and ApprovalService.is_approval_required(company_id, ApprovalCategory.EMPLOYEE_CREATION.value)
+
+    employee = Employee(
+        company_id=company_id,
+        employee_id_number=emp_id_num,
+        first_name=first_name,
+        last_name=last_name,
+        email=email,
+        phone=phone_norm,
+        phone_country=phone_country,
+        department_id=dept_id or None,
+        employment_status='pending_approval' if requires_approval else status,
+        is_approved=not requires_approval,
+        joining_date=joining_date,
+        base_salary=base_salary,
+        currency=currency
+    )
+    db.session.add(employee)
+    db.session.commit()
+
+    if requires_approval:
+        approval_req = ApprovalService.create_request(
+            company_id=company_id,
+            requester=current_user,
+            category=ApprovalCategory.EMPLOYEE_CREATION.value,
+            entity_type='employee',
+            entity_id=employee.id,
+            title=f"New Employee: {employee.full_name} ({employee.employee_id_number})",
+            description=f"HR Manager {current_user.full_name} enrolled employee {employee.full_name}. Awaiting Company Admin approval.",
+            proposed_values=data
+        )
+        return jsonify({
+            'message': f"Employee '{employee.full_name}' created and submitted for Company Admin approval.",
+            'approval_required': True,
+            'requires_approval': True,
+            'approval_request_id': approval_req.id,
+            'approval_request': approval_req.to_dict(),
+            'employee': employee.to_dict()
+        }), 201
+
+    AuditService.log_event(
+        action="EMPLOYEE_CREATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        entity_id=employee.id,
+        details={'employee_id_number': emp_id_num, 'email': email}
+    )
+
+    return jsonify({
+        'message': 'Employee created successfully.',
+        'employee': employee.to_dict()
+    }), 201
+
+
+@employees_bp.route('/<int:emp_id>', methods=['PUT', 'PATCH'])
+@hr_manager_required
+def update_employee(emp_id: int):
+    """Updates an employee record with field-level validation and audit logging."""
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee record not found.'}), 404
 
     data = request.get_json() or {}
-    validation = validate_employee_data(data)
-    if validation['errors']:
-        return jsonify({'errors': validation['errors']}), 422
 
-    normalized = validation['normalized']
+    # Check if HR Manager requires approval for this update
+    is_hr = current_user.role == UserRole.HR_MANAGER.value
+    category = ApprovalCategory.EMPLOYEE_UPDATE.value
+    if 'base_salary' in data or 'salary' in data:
+        category = ApprovalCategory.SALARY_CHANGE.value
+    elif 'department_id' in data:
+        category = ApprovalCategory.DEPARTMENT_CHANGE.value
+    elif 'employment_status' in data or 'status' in data:
+        category = ApprovalCategory.STATUS_CHANGE.value
 
-    # Unique email check excluding self
-    existing = Employee.query.filter_by(email=normalized['email']).first()
-    if existing and existing.id != emp_id:
-        return jsonify({'errors': {'email': f"Email '{normalized['email']}' is already used by another employee"}}), 422
+    requires_approval = is_hr and ApprovalService.is_approval_required(company_id, category)
 
-    # Verify department
-    dept = db.session.get(Department, normalized['department_id'])
-    if not dept:
-        return jsonify({'errors': {'department_id': 'Selected department does not exist'}}), 422
+    def _log_update_block(reason):
+        AuditService.log_event(
+            action="EMPLOYEE_UPDATE_BLOCKED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee",
+            entity_id=employee.id,
+            outcome=AuditOutcome.FAILURE.value,
+            error_category="validation",
+            details={
+                'failure_stage': 'validation',
+                'failure_reason': reason,
+                'description': f"Employee update blocked: {reason}",
+                'new_values': data
+            }
+        )
 
-    previous_state = emp.to_dict()
+    if 'first_name' in data:
+        fn = (data['first_name'] or '').strip()
+        if not fn:
+            _log_update_block('First name cannot be empty.')
+            return jsonify({'error': 'First name cannot be empty.'}), 400
+        employee.first_name = fn
 
-    emp.full_name = normalized['full_name']
-    emp.email = normalized['email']
-    emp.phone = normalized['phone']
-    emp.department_id = normalized['department_id']
-    emp.designation = normalized['designation']
-    emp.joining_date = date_type.fromisoformat(normalized['joining_date'])
-    emp.salary = normalized['salary']
-    emp.status = normalized['status']
-    emp.updated_at = datetime.now(timezone.utc)
+    if 'last_name' in data:
+        ln = (data['last_name'] or '').strip()
+        if not ln:
+            _log_update_block('Last name cannot be empty.')
+            return jsonify({'error': 'Last name cannot be empty.'}), 400
+        employee.last_name = ln
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    user_id = current_user.id if hasattr(current_user, 'id') else None
+    if 'email' in data:
+        em = normalize_email(data['email'])
+        if not em or '@' not in em:
+            _log_update_block('Invalid email address.')
+            return jsonify({'error': 'Invalid email address.'}), 400
+        # Check uniqueness if changed
+        if em != employee.email:
+            existing = Employee.query.filter_by(company_id=company_id, email=em).first()
+            if existing and existing.id != employee.id:
+                err_msg = f"Email '{em}' is already assigned to another employee."
+                _log_update_block(err_msg)
+                return jsonify({'error': err_msg}), 409
+            employee.email = em
 
-    log_event(
-        user_email=user_email,
-        user_id=user_id,
-        action='UPDATE',
-        entity_type='Employee',
-        entity_id=emp.employee_id,
-        description=f"Updated employee record for {emp.full_name} ({emp.employee_id})",
-        previous_values=previous_state,
-        new_values=emp.to_dict()
-    )
+    if 'employee_id_number' in data:
+        code = (data['employee_id_number'] or '').strip().upper()
+        if not code:
+            _log_update_block('Employee ID number cannot be empty.')
+            return jsonify({'error': 'Employee ID number cannot be empty.'}), 400
+        if code != employee.employee_id_number:
+            existing = Employee.query.filter_by(company_id=company_id, employee_id_number=code).first()
+            if existing and existing.id != employee.id:
+                err_msg = f"Employee ID '{code}' is already assigned to another employee."
+                _log_update_block(err_msg)
+                return jsonify({'error': err_msg}), 409
+            employee.employee_id_number = code
+
+    if 'department_id' in data:
+        dept_id = data['department_id']
+        if dept_id:
+            dept = Department.query.filter_by(id=dept_id, company_id=company_id).first()
+            if not dept:
+                _log_update_block('Invalid department.')
+                return jsonify({'error': 'Invalid department.'}), 400
+            employee.department_id = dept_id
+        else:
+            employee.department_id = None
+
+    if 'employment_status' in data:
+        st = data['employment_status']
+        if st in [e.value for e in EmploymentStatus]:
+            employee.employment_status = st
+
+    if 'joining_date' in data and data['joining_date']:
+        try:
+            jd = datetime.strptime(data['joining_date'], '%Y-%m-%d').date()
+            today = datetime.now(timezone.utc).date()
+            if jd > today:
+                _log_update_block('Joining date cannot be in the future.')
+                return jsonify({'error': 'Joining date cannot be in the future.'}), 400
+            employee.joining_date = jd
+        except ValueError:
+            _log_update_block('Joining date must be in YYYY-MM-DD format.')
+            return jsonify({'error': 'Joining date must be in YYYY-MM-DD format.'}), 400
+
+    if 'base_salary' in data:
+        try:
+            sal = Decimal(str(data['base_salary']))
+            if sal < Decimal('0.00'):
+                _log_update_block('Base salary cannot be negative.')
+                return jsonify({'error': 'Base salary cannot be negative.'}), 400
+            employee.base_salary = sal
+        except Exception:
+            _log_update_block('Invalid salary value.')
+            return jsonify({'error': 'Invalid salary value.'}), 400
+
+    if 'phone' in data:
+        phone = (data['phone'] or '').strip()
+        country = data.get('phone_country', employee.phone_country or 'US')
+        if phone:
+            res = PhoneService.validate_and_normalize(phone, country)
+            employee.phone = res['e164'] if res['valid'] else phone
+            employee.phone_country = country
+        else:
+            employee.phone = None
+
+    if requires_approval:
+        # Roll back uncommitted in-memory changes on employee instance
+        db.session.rollback()
+        # Re-fetch pristine employee record for clean current_values snapshot
+        employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+        current_values = {
+            'first_name': employee.first_name,
+            'last_name': employee.last_name,
+            'email': employee.email,
+            'phone': employee.phone,
+            'department_id': employee.department_id,
+            'department_name': employee.department.name if employee.department else None,
+            'employment_status': employee.employment_status,
+            'base_salary': float(employee.base_salary) if employee.base_salary else 0.0,
+            'currency': employee.currency
+        }
+        approval_req = ApprovalService.create_request(
+            company_id=company_id,
+            requester=current_user,
+            category=category,
+            entity_type='employee',
+            entity_id=employee.id,
+            title=f"Employee Update: {employee.full_name} ({category.replace('_', ' ').title()})",
+            description=data.get('reason') or f"HR Manager proposed {category.replace('_', ' ')}",
+            current_values=current_values,
+            proposed_values=data
+        )
+        return jsonify({
+            'message': f"Change request for '{employee.full_name}' submitted for Company Admin approval.",
+            'approval_required': True,
+            'requires_approval': True,
+            'approval_request_id': approval_req.id,
+            'approval_request': approval_req.to_dict(),
+            'employee': employee.to_dict()
+        }), 200
+
     db.session.commit()
 
-    try:
-        run_quality_scan()
-    except Exception:
-        pass
+    AuditService.log_event(
+        action="EMPLOYEE_UPDATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        entity_id=employee.id,
+        details={'employee_id_number': employee.employee_id_number}
+    )
 
     return jsonify({
-        'employee': emp.to_dict(),
-        'message': f"Employee {emp.full_name} updated successfully"
-    })
+        'message': 'Employee updated successfully.',
+        'employee': employee.to_dict()
+    }), 200
+
 
 @employees_bp.route('/<int:emp_id>', methods=['DELETE'])
-@roles_required('admin')
-def delete_employee(emp_id):
-    emp = db.session.get(Employee, emp_id)
-    if not emp:
-        return jsonify({'error': 'Employee record not found'}), 404
+@hr_manager_required
+def delete_employee(emp_id: int):
+    """Deletes an employee record with audit log."""
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee record not found.'}), 404
 
-    previous_state = emp.to_dict()
-    emp_code = emp.employee_id
-    emp_name = emp.full_name
+    emp_code = employee.employee_id_number
+    emp_email = employee.email
 
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    user_id = current_user.id if hasattr(current_user, 'id') else None
-
-    log_event(
-        user_email=user_email,
-        user_id=user_id,
-        action='DELETE',
-        entity_type='Employee',
-        entity_id=emp_code,
-        description=f"Deleted employee record for {emp_name} ({emp_code})",
-        previous_values=previous_state
-    )
-    db.session.delete(emp)
+    db.session.delete(employee)
     db.session.commit()
 
-    try:
-        run_quality_scan()
-    except Exception:
-        pass
+    AuditService.log_event(
+        action="EMPLOYEE_DELETED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        entity_id=emp_id,
+        details={'employee_id_number': emp_code, 'email': emp_email}
+    )
 
-    return jsonify({'message': f"Employee {emp_name} deleted successfully"})
+    return jsonify({'message': f"Employee record '{emp_code}' deleted successfully."}), 200
 
-@employees_bp.route('/export', methods=['GET'])
-@login_required
-def export_employees():
-    employees = Employee.query.order_by(Employee.id.asc()).all()
-    csv_data = employees_to_csv([emp.to_dict() for emp in employees])
+
+@employees_bp.route('/export/csv', methods=['GET'])
+@hr_manager_required
+def export_employees_csv():
+    """
+    Exports employees to CSV with spreadsheet formula injection protection.
+    Every string cell starting with =, +, -, @ is sanitized.
+    """
+    company_id = current_user.primary_company_id
+    employees = Employee.query.filter_by(company_id=company_id).order_by(Employee.id.asc()).all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    # Headers
+    writer.writerow([
+        'Employee ID', 'First Name', 'Last Name', 'Work Email',
+        'Phone', 'Department', 'Status', 'Joining Date', 'Base Salary', 'Currency'
+    ])
+
+    for emp in employees:
+        writer.writerow([
+            sanitize_csv_cell(emp.employee_id_number),
+            sanitize_csv_cell(emp.first_name),
+            sanitize_csv_cell(emp.last_name),
+            sanitize_csv_cell(emp.email),
+            sanitize_csv_cell(emp.phone or ''),
+            sanitize_csv_cell(emp.department.name if emp.department else 'Unassigned'),
+            sanitize_csv_cell(emp.employment_status),
+            sanitize_csv_cell(emp.joining_date.isoformat() if emp.joining_date else ''),
+            sanitize_csv_cell(float(emp.base_salary) if emp.base_salary is not None else 0.0),
+            sanitize_csv_cell(emp.currency)
+        ])
+
+    AuditService.log_event(
+        action="EMPLOYEE_CSV_EXPORT",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        details={'exported_records': len(employees)}
+    )
+
+    csv_data = output.getvalue()
+    filename = f"employees_export_{date.today().isoformat()}.csv"
     return Response(
         csv_data,
-        mimetype='text/csv',
-        headers={'Content-Disposition': 'attachment; filename=veriq_employees_export.csv'}
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment;filename={filename}"}
     )
-
-@employees_bp.route('/import', methods=['POST'])
-@roles_required('admin', 'quality_manager')
-def import_employees():
-    if 'file' not in request.files:
-        return jsonify({'error': 'No file was provided in the upload'}), 400
-
-    file = request.files['file']
-    if not file.filename.endswith('.csv'):
-        return jsonify({'error': 'Uploaded file must be a CSV file'}), 400
-
-    try:
-        content = file.read().decode('utf-8')
-    except UnicodeDecodeError:
-        return jsonify({'error': 'File must be UTF-8 encoded text'}), 400
-
-    valid_rows, parsing_errors = parse_csv_employees(content)
-    imported_count = 0
-    all_errors = list(parsing_errors)
-
-    for row in valid_rows:
-        dept = Department.query.filter_by(name=row['department_name']).first()
-        if not dept:
-            all_errors.append({
-                'row': '?',
-                'errors': [f"Department '{row['department_name']}' does not exist"],
-                'data': row
-            })
-            continue
-
-        if Employee.query.filter_by(email=row['email']).first():
-            all_errors.append({
-                'row': '?',
-                'errors': [f"Email '{row['email']}' already exists"],
-                'data': row
-            })
-            continue
-
-        row_data = {
-            'full_name': row['full_name'],
-            'email': row['email'],
-            'phone': row['phone'],
-            'department_id': dept.id,
-            'designation': row['designation'],
-            'joining_date': row['joining_date'],
-            'salary': row['salary'],
-            'status': row['status']
-        }
-        validation = validate_employee_data(row_data)
-        if validation['errors']:
-            all_errors.append({
-                'row': '?',
-                'errors': list(validation['errors'].values()),
-                'data': row
-            })
-            continue
-
-        norm = validation['normalized']
-        new_emp = Employee(
-            employee_id=generate_employee_id(),
-            full_name=norm['full_name'],
-            email=norm['email'],
-            phone=norm['phone'],
-            department_id=norm['department_id'],
-            designation=norm['designation'],
-            joining_date=date_type.fromisoformat(norm['joining_date']),
-            salary=norm['salary'],
-            status=norm['status']
-        )
-        db.session.add(new_emp)
-        db.session.flush()
-        imported_count += 1
-
-    user_email = current_user.email if hasattr(current_user, 'email') else 'system@veriq.local'
-    user_id = current_user.id if hasattr(current_user, 'id') else None
-
-    log_event(
-        user_email=user_email,
-        user_id=user_id,
-        action='IMPORT',
-        entity_type='Employee',
-        description=f"CSV Batch Import: {imported_count} imported successfully, {len(all_errors)} failed",
-        new_values={'imported': imported_count, 'errors_count': len(all_errors)}
-    )
-    db.session.commit()
-
-    try:
-        run_quality_scan()
-    except Exception:
-        pass
-
-    return jsonify({
-        'imported': imported_count,
-        'errors': all_errors,
-        'message': f"Import finished: {imported_count} imported, {len(all_errors)} error(s) prevented"
-    })

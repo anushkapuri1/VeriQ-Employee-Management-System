@@ -12,14 +12,14 @@ export default function Card({
   ...props
 }) {
   const bgStyles = dark
-    ? 'bg-plum-900 text-ivory border-plum-800 shadow-plum-glow'
-    : 'veri-card';
+    ? 'bg-[#164E63] text-white border-[#1E6580] shadow-md'
+    : 'bg-white dark:bg-brandDark-card text-brand-text dark:text-brandDark-text border border-brand-border dark:border-brandDark-border shadow-xs';
 
-  const highlightBorder = highlight ? 'border-lime' : '';
+  const highlightBorder = highlight ? 'border-brand-primary dark:border-[#22D3EE] ring-1 ring-brand-primary/20' : '';
 
   return (
     <div
-      className={`rounded-2xl p-6 ${bgStyles} ${highlightBorder} ${className}`}
+      className={`rounded-2xl p-5 sm:p-6 transition-all duration-200 ${bgStyles} ${highlightBorder} ${className}`}
       {...props}
     >
       {(title || action) && (
@@ -27,15 +27,15 @@ export default function Card({
           <div>
             {title && (
               <h3
-                className={`font-display text-[17px] font-bold tracking-tight ${
-                  dark ? 'text-ivory' : 'text-charcoal-900 dark:text-ivory'
+                className={`font-heading text-base sm:text-lg font-bold tracking-tight ${
+                  dark ? 'text-white' : 'text-brand-text dark:text-white'
                 }`}
               >
                 {title}
               </h3>
             )}
             {subtitle && (
-              <p className={`text-[13px] mt-0.5 leading-relaxed ${dark ? 'text-muted-light' : 'text-muted dark:text-muted-light'}`}>
+              <p className={`text-xs mt-0.5 leading-relaxed ${dark ? 'text-[#A2D9E8]' : 'text-brand-text-secondary dark:text-brandDark-text-secondary'}`}>
                 {subtitle}
               </p>
             )}
@@ -43,7 +43,7 @@ export default function Card({
           {action && <div className="flex-shrink-0">{action}</div>}
         </div>
       )}
-      <div className={noPadding ? '-m-6' : ''}>{children}</div>
+      <div className={noPadding ? '-m-5 sm:-m-6' : ''}>{children}</div>
     </div>
   );
 }

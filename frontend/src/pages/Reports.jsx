@@ -16,6 +16,7 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Skeleton from '../components/ui/Skeleton';
+import { formatINR, formatUSD } from '../utils/currencyFormatters';
 
 export default function Reports() {
   const [summary, setSummary] = useState(null);
@@ -221,6 +222,81 @@ export default function Reports() {
             </div>
           </div>
         </div>
+
+        {/* Section 4: Workforce Payroll by Currency */}
+        {summary?.salary_by_currency && Object.keys(summary.salary_by_currency).length > 0 && (
+          <div className="space-y-3 pt-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-[15px] uppercase tracking-wider text-plum-900 dark:text-lime">
+                4. Workforce Payroll Allocation by Currency
+              </h3>
+              <span className="text-2xs font-mono uppercase tracking-wider text-muted font-bold">
+                Zero Currency Mixing Protocol
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+              {Object.values(summary.salary_by_currency).map((curr) => {
+                const code = curr.currency_code || curr.currency || 'INR';
+                const name = curr.currency_name || (code === 'INR' ? 'Indian Rupee' : 'US Dollar');
+                const validCount = curr.valid_employee_count ?? curr.count ?? 0;
+                const excludedCount = curr.excluded_employee_count ?? 0;
+                const totalFormatted =
+                  curr.formatted_total_annual_payroll ||
+                  curr.formatted_total ||
+                  (code === 'INR'
+                    ? formatINR(curr.total_annual_payroll || curr.total_payroll)
+                    : formatUSD(curr.total_annual_payroll || curr.total_payroll));
+                const avgFormatted =
+                  curr.formatted_average_annual_remuneration ||
+                  curr.formatted_average ||
+                  (code === 'INR'
+                    ? formatINR(curr.average_annual_remuneration || curr.average_salary)
+                    : formatUSD(curr.average_annual_remuneration || curr.average_salary));
+
+                return (
+                  <div
+                    key={code}
+                    className="p-4 rounded-xl border border-canvas-border dark:border-charcoal-700 bg-ivory-50 dark:bg-charcoal-700/40 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between border-b border-canvas-border dark:border-charcoal-700 pb-2">
+                      <div>
+                        <span className="font-bold text-[13.5px] text-charcoal dark:text-ivory font-sans block">
+                          {name} ({code})
+                        </span>
+                        <span className="text-2xs text-muted block">
+                          {validCount} valid record{validCount === 1 ? '' : 's'}
+                          {excludedCount > 0 ? ` · ${excludedCount} excluded` : ''}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-lime/20 text-plum-900 dark:text-lime font-bold text-[11px]">
+                        {code} Ledger
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <span className="text-[11px] text-muted block uppercase tracking-wider">
+                          Total Annual Payroll
+                        </span>
+                        <span className="text-[15.5px] font-black text-charcoal dark:text-ivory">
+                          {totalFormatted}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-muted block uppercase tracking-wider">
+                          Average Remuneration
+                        </span>
+                        <span className="text-[15.5px] font-bold text-teal">
+                          {avgFormatted}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Sign-off Seal */}
         <div className="border-t border-canvas-border dark:border-charcoal-700 pt-6 flex flex-col sm:flex-row items-center justify-between text-[12px] font-mono text-muted gap-4">

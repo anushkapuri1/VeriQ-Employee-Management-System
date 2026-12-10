@@ -1,204 +1,212 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
-  ShieldCheck,
+  Building2,
   FlaskConical,
+  AlertTriangle,
+  ClipboardCheck,
+  DollarSign,
   Award,
   History,
   FileBarChart2,
+  UserPlus,
   Settings,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   X,
-  Zap,
+  User,
+  ShieldCheck,
   Activity,
+  CheckSquare,
+  Clock,
+  Sliders,
+  FileCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 
-export default function Sidebar({
-  collapsed,
-  setCollapsed,
-  mobileOpen,
-  setMobileOpen,
-}) {
-  const { user } = useAuth();
-  const { isDark } = useTheme();
-  const location = useLocation();
+export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }) {
+  const { user, isSuperAdmin, isCompanyAdmin, isHRManager, isEmployee } = useAuth();
 
-  const navItems = [
-    { label: 'Overview', path: '/', icon: LayoutDashboard, badge: '+12' },
-    { label: 'Employees', path: '/employees', icon: Users, badge: '15' },
-    { label: 'Data Quality', path: '/quality', icon: ShieldCheck },
-    { label: 'Validation Lab', path: '/validation-lab', icon: FlaskConical },
-    { label: 'TQM Studio', path: '/tqm', icon: Award },
-    { label: 'Audit Trail', path: '/audit', icon: History },
-    { label: 'Reports', path: '/reports', icon: FileBarChart2 },
-    { label: 'Settings', path: '/settings', icon: Settings },
-  ];
+  const getNavItems = () => {
+    if (isSuperAdmin) {
+      return [
+        { label: 'Platform Console', path: '/super-admin', icon: ShieldCheck },
+        { label: 'Companies', path: '/super-admin/companies', icon: Building2 },
+        { label: 'Pending Approvals', path: '/super-admin/pending', icon: Clock },
+        { label: 'Platform Activity', path: '/super-admin/activity', icon: History },
+        { label: 'Platform Settings', path: '/settings', icon: Settings },
+      ];
+    }
+
+    if (isEmployee) {
+      return [
+        { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+        { label: 'Profile', path: '/my-profile', icon: User },
+        { label: 'Correction Requests', path: '/my-corrections', icon: ClipboardCheck },
+        { label: 'My Payslips', path: '/my-payslips', icon: DollarSign },
+      ];
+    }
+
+    if (isHRManager) {
+      return [
+        { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+        { label: 'Employees', path: '/employees', icon: Users },
+        { label: 'Departments', path: '/departments', icon: Building2 },
+        { label: 'Change Requests', path: '/approvals', icon: FileCheck },
+        { label: 'Validation Lab', path: '/validation-lab', icon: FlaskConical },
+        { label: 'Defect Analytics', path: '/defects', icon: Activity },
+        { label: 'Payroll Operations', path: '/payroll', icon: DollarSign },
+        { label: 'TQM Studio', path: '/tqm', icon: Award },
+        { label: 'Reports', path: '/reports', icon: FileBarChart2 },
+        { label: 'Correction Reviews', path: '/corrections', icon: ClipboardCheck },
+        { label: 'My Profile', path: '/my-profile', icon: User },
+      ];
+    }
+
+    // Company Admin
+    return [
+      { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+      { label: 'Employees', path: '/employees', icon: Users },
+      { label: 'Departments', path: '/departments', icon: Building2 },
+      { label: 'HR Team', path: '/invitations', icon: UserPlus },
+      { label: 'Approval Center', path: '/approvals', icon: CheckSquare },
+      { label: 'Validation Lab', path: '/validation-lab', icon: FlaskConical },
+      { label: 'Payroll', path: '/payroll', icon: DollarSign },
+      { label: 'TQM Studio', path: '/tqm', icon: Award },
+      { label: 'Audit Trail', path: '/audit', icon: History },
+      { label: 'Reports', path: '/reports', icon: FileBarChart2 },
+      { label: 'Settings', path: '/settings', icon: Settings },
+    ];
+  };
+
+  const navItems = getNavItems();
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#0F3D48] text-[#C5E4EB] select-none shadow-sidebar border-r border-[#185867]/60">
+      {/* Brand Header */}
+      <div className="h-20 flex items-center justify-between px-5 border-b border-[#185867]/60">
+        <div className="flex items-center gap-3.5 overflow-hidden">
+          <div className="w-10 h-10 rounded-xl bg-[#196373] border border-[#22D3EE]/30 flex items-center justify-center text-white font-bold shadow-md shrink-0">
+            <ShieldCheck className="w-5 h-5 text-[#22D3EE]" />
+          </div>
+          {!collapsed && (
+            <div className="flex flex-col overflow-hidden">
+              <span className="font-heading font-black text-xl text-white tracking-tight leading-tight">
+                Veri<span className="text-[#22D3EE]">Q</span>
+              </span>
+              <span className="text-[11px] text-[#8AC1CD] truncate font-medium">
+                Workforce Intelligence
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Mobile close button */}
+        <button
+          onClick={() => setMobileOpen(false)}
+          className="md:hidden p-1.5 rounded-lg text-[#8AC1CD] hover:bg-white/10"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Role Tag */}
+      {!collapsed && user && (
+        <div className="px-5 py-2.5 bg-[#0D3640] border-b border-[#185867]/40 flex items-center justify-between">
+          <span className="text-[11px] font-bold text-[#22D3EE] uppercase tracking-wider">
+            {user.role?.replace('_', ' ')}
+          </span>
+          <span className="text-[11px] text-[#8AC1CD] truncate max-w-[130px]">
+            {isSuperAdmin ? 'Platform HQ' : (user.company_name || 'Organization')}
+          </span>
+        </div>
+      )}
+
+      {/* Navigation Links (Matches Reference Image 1) */}
+      <nav className="flex-1 overflow-y-auto px-3.5 py-5 space-y-1.5">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              end={item.path === '/'}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `group relative flex items-center gap-3.5 px-3.5 py-3 rounded-xl font-medium text-[13.5px] transition-all duration-200 ${
+                  isActive
+                    ? 'bg-[#196373] text-white font-semibold shadow-sm'
+                    : 'text-[#B2D6DE] hover:bg-[#144B57] hover:text-white'
+                }`
+              }
+              title={collapsed ? item.label : undefined}
+            >
+              {({ isActive }) => (
+                <>
+                  {/* Active Indicator Bar (Cyan pill on left edge - Image 1) */}
+                  {isActive && (
+                    <span className="absolute left-0 top-2 bottom-2 w-1.5 bg-[#22D3EE] rounded-r-full shadow-[0_0_8px_#22D3EE]" />
+                  )}
+
+                  <Icon
+                    className={`w-5 h-5 shrink-0 transition-colors ${
+                      isActive ? 'text-[#22D3EE]' : 'text-[#8AC1CD] group-hover:text-white'
+                    }`}
+                  />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </>
+              )}
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      {/* Desktop Collapse Toggle */}
+      <div className="hidden md:flex p-3.5 border-t border-[#185867]/60 justify-end">
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className="p-2 rounded-xl text-[#8AC1CD] hover:text-white hover:bg-[#144B57] transition-colors"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <>
-      {/* Mobile Backdrop */}
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden md:flex flex-col flex-shrink-0 transition-all duration-300 ease-in-out z-30 ${
+          collapsed ? 'w-20' : 'w-64'
+        }`}
+      >
+        <div className="h-full py-4 pl-4 pr-1">
+          <div className="h-full rounded-2xl overflow-hidden shadow-xl border border-[#185867]/80">
+            {sidebarContent}
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 md:hidden animate-fade-in"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
-      {/* Sidebar - Pure Dark Canvas matching Image 1 & Image 2 */}
+      {/* Mobile Sidebar Slider */}
       <aside
-        className={`fixed lg:static top-0 bottom-0 left-0 z-40 flex flex-col bg-[#0C0A10] text-white border-r border-[#1F1C28] transition-all duration-200 select-none shadow-2xl lg:shadow-none ${
-          collapsed ? 'w-20' : 'w-64'
-        } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        className={`fixed inset-y-0 left-0 w-72 z-50 md:hidden transform transition-transform duration-300 ease-in-out p-3 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
       >
-        {/* Brand Header */}
-        <div className="flex items-center justify-between h-16 px-4 border-b border-[#1F1C28]">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="flex items-center gap-2.5">
-              <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-[#D7FF64] text-[#0A0A0C] flex items-center justify-center font-display font-black text-sm shadow-lime-glow">
-                <ShieldCheck className="w-4 h-4 text-[#0A0A0C] stroke-[2.5]" />
-              </div>
-              {!collapsed && (
-                <div className="leading-tight">
-                  <span className="font-display font-black text-base text-white tracking-wide block">
-                    VeriQ
-                  </span>
-                  <span className="text-[12px] font-mono text-[#D7FF64] tracking-tight block">
-                    The Science of Data Accuracy
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <button
-            onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1 text-[#8A8594] hover:text-white"
-            aria-label="Close menu"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Navigation Section */}
-        <nav className="flex-1 px-3 py-4 space-y-4 overflow-y-auto no-scrollbar">
-          {/* Group Header matching Image 1 */}
-          {!collapsed && !isDark && (
-            <div className="flex items-center justify-between px-2 text-[11.5px] font-mono text-[#8A8594] uppercase tracking-wider">
-              <span>Performance</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </div>
-          )}
-
-          <div className="space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive =
-                item.path === '/'
-                  ? location.pathname === '/'
-                  : location.pathname.startsWith(item.path);
-
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setMobileOpen(false)}
-                  className={`group flex items-center justify-between px-3 py-2.5 rounded-xl font-display text-[14px] sm:text-[14.5px] font-medium transition-all duration-150 ${
-                    isActive
-                      ? isDark
-                        ? 'bg-[#D7FF64] text-[#0A0A0C] font-extrabold shadow-[0_0_20px_rgba(215,255,100,0.35)]'
-                        : 'bg-[#1C1726] text-white border border-[#2F263E]'
-                      : 'text-[#A19BAA] hover:bg-[#181422] hover:text-white'
-                  }`}
-                  title={collapsed ? item.label : undefined}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon
-                      className={`w-[18px] h-[18px] flex-shrink-0 transition-transform group-hover:scale-105 ${
-                        isActive
-                          ? isDark
-                            ? 'text-[#0A0A0C] stroke-[2.5]'
-                            : 'text-[#D7FF64]'
-                          : 'text-[#8A8594] group-hover:text-white'
-                      }`}
-                    />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </div>
-
-                  {/* Badge count matching Image 1 ("Overview +12") */}
-                  {!collapsed && item.badge && !isDark && (
-                    <span
-                      className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                        isActive
-                          ? 'bg-[#52C41A]/20 text-[#52C41A]'
-                          : 'bg-[#1C1726] text-[#8A8594]'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </NavLink>
-              );
-            })}
-          </div>
-
-          {!collapsed && !isDark && (
-            <div className="pt-2 border-t border-[#1F1C28] space-y-1">
-              <div className="flex items-center justify-between px-2 text-[11.5px] font-mono text-[#8A8594] uppercase tracking-wider">
-                <span>Management</span>
-                <ChevronDown className="w-3.5 h-3.5" />
-              </div>
-            </div>
-          )}
-        </nav>
-
-        {/* Bottom Section: TQM Quality Target Widget or Collapse */}
-        <div className="p-3 border-t border-[#1F1C28] space-y-3">
-          {/* TQM Quality Target Status Widget */}
-          {!collapsed && isDark && (
-            <div className="p-3 rounded-2xl bg-[#14121A] border border-[#262230] space-y-2">
-              <div className="flex justify-between items-center text-[12px] font-mono">
-                <span className="text-[#8A8594]">TQM Quality Target</span>
-                <span className="text-[#D7FF64] font-bold">94% Compliant</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#231F2E] overflow-hidden">
-                <div className="h-full bg-[#D7FF64] rounded-full" style={{ width: '94%' }} />
-              </div>
-              <NavLink
-                to="/quality"
-                className="block text-center w-full mt-1 py-1 rounded-xl bg-transparent border border-[#2E283A] text-[12px] font-mono text-[#A19BAA] hover:text-white hover:border-[#D7FF64] transition-all"
-              >
-                Quality Center
-              </NavLink>
-            </div>
-          )}
-
-          {/* User profile info & Collapse */}
-          <div className="flex items-center justify-between pt-1">
-            <button
-              onClick={() => setCollapsed(!collapsed)}
-              className="flex items-center gap-2 p-1.5 rounded-xl text-[#8A8594] hover:text-white hover:bg-[#181422] transition-colors text-xs font-medium"
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? (
-                <ChevronRight className="w-4 h-4" />
-              ) : (
-                <>
-                  <ChevronLeft className="w-4 h-4" />
-                  <span className="text-[12.5px] font-mono">Collapse</span>
-                </>
-              )}
-            </button>
-
-            {!collapsed && (
-              <span className="text-[11.5px] font-mono text-[#6A6575]">v2.4.0</span>
-            )}
-          </div>
+        <div className="h-full rounded-2xl overflow-hidden shadow-2xl border border-[#185867]">
+          {sidebarContent}
         </div>
       </aside>
     </>

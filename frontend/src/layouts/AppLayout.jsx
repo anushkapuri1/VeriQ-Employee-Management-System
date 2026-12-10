@@ -8,8 +8,8 @@ export default function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-ivory dark:bg-[#0E0D13] text-charcoal-900 dark:text-ivory selection:bg-lime selection:text-plum-900 transition-colors">
-      {/* ── Compact Black / Deep Plum Sidebar ─────────────────── */}
+    <div className="flex h-screen overflow-hidden bg-brand-bg dark:bg-brandDark-bg text-brand-text dark:text-brandDark-text selection:bg-brand-cyan selection:text-[#0F3D48] transition-colors">
+      {/* Deep Petrol Teal Sidebar (Image 1) */}
       <Sidebar
         collapsed={collapsed}
         setCollapsed={setCollapsed}
@@ -17,13 +17,11 @@ export default function AppLayout() {
         setMobileOpen={setMobileOpen}
       />
 
-      {/* ── Main Canvas (Warm Ivory #F8F5ED vs Dark Charcoal #0E0D13) ── */}
+      {/* Main Dashboard Canvas (Soft Mint Light / Midnight Slate Dark) */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top bar with Breadcrumbs, Global Search, Theme Switcher & Profile */}
         <Topbar setMobileOpen={setMobileOpen} />
 
-        {/* Scrollable Main Content Area */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 no-scrollbar">
+        <main className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-6">
           <div className="max-w-7xl 2xl:max-w-[1550px] mx-auto space-y-6">
             <Outlet />
           </div>

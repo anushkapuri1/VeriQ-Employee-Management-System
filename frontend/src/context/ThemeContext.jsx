@@ -3,28 +3,49 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    const saved = localStorage.getItem('veriq-theme');
-    if (saved) return saved;
-    return 'light'; // Default to light mode (Warm Ivory canvas) as specified
+  const [themePreference, setThemePreference] = useState(() => {
+    return localStorage.getItem('veriq-theme') || 'system';
   });
+
+  const [effectiveTheme, setEffectiveTheme] = useState('light');
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
+    let active = themePreference;
+
+    if (themePreference === 'system') {
+      const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      active = systemDark ? 'dark' : 'light';
+    }
+
+    if (active === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-    localStorage.setItem('veriq-theme', theme);
-  }, [theme]);
+
+    setEffectiveTheme(active);
+    localStorage.setItem('veriq-theme', themePreference);
+  }, [themePreference]);
+
+  const setTheme = (mode) => {
+    setThemePreference(mode); // 'light' | 'dark' | 'system'
+  };
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    setThemePreference((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, isDark: theme === 'dark' }}>
+    <ThemeContext.Provider
+      value={{
+        theme: effectiveTheme,
+        themePreference,
+        setTheme,
+        toggleTheme,
+        isDark: effectiveTheme === 'dark',
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );
