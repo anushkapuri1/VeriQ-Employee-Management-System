@@ -58,11 +58,12 @@ class DevelopmentConfig(Config):
 class TestingConfig(Config):
     DEBUG = False
     TESTING = True
-    if os.environ.get('DATABASE_URL'):
-        SQLALCHEMY_DATABASE_URI = get_database_uri()
-    else:
-        sqlite_test_path = os.path.join(basedir, 'instance', 'veriq.db').replace('\\', '/')
-        SQLALCHEMY_DATABASE_URI = f"sqlite:///{sqlite_test_path}"
+    _test_url = os.environ.get('TEST_DATABASE_URL', 'postgresql+psycopg2://postgres@localhost:5432/veriq_test')
+    if _test_url.startswith('postgres://'):
+        _test_url = _test_url.replace('postgres://', 'postgresql+psycopg2://', 1)
+    elif _test_url.startswith('postgresql://') and not _test_url.startswith('postgresql+psycopg2://'):
+        _test_url = _test_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
+    SQLALCHEMY_DATABASE_URI = _test_url
 
 
 class ProductionConfig(Config):

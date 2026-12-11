@@ -14,9 +14,13 @@ from app.services.validation_engine import ValidationEngine
 
 @pytest.fixture(scope='session')
 def app():
-    """Create testing Flask application configured for PostgreSQL test database."""
+    """Create testing Flask application strictly targeting the isolated test database."""
     test_app = create_app('testing')
     with test_app.app_context():
+        db_name = db.engine.url.database or ''
+        if not db_name.endswith('_test'):
+            raise RuntimeError(f"Safety guard: refusing to run destructive tests on non-test database '{db_name}'!")
+        db.drop_all()
         db.create_all()
         ValidationEngine.seed_default_rules()
         yield test_app
