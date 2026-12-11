@@ -10,7 +10,7 @@ from app.models.validation import ValidationRun
 from app.models.defect import DataDefect
 from app.models.audit import AuditEvent
 from app.models.enums import DefectStatus, EmploymentStatus
-from app.utils.decorators import auth_required, hr_manager_required
+from app.utils.decorators import auth_required, hr_manager_required, permission_required
 
 reports_bp = Blueprint('reports', __name__, url_prefix='/api/reports')
 
@@ -44,8 +44,8 @@ def get_reports_summary():
     entries = PayrollEntry.query.filter_by(company_id=company_id).all()
     total_payroll_disbursed = sum((e.gross_salary for e in entries), Decimal('0.00'))
 
-    score = float(latest_run.record_validity_rate) if latest_run else 98.5
-    pass_rate = float(latest_run.check_pass_rate) if latest_run else 98.4
+    score = float(latest_run.record_validity_rate) if latest_run else 0.0
+    pass_rate = float(latest_run.check_pass_rate) if latest_run else 0.0
 
     headcount_data = {
         'total': total_employees,
@@ -153,13 +153,70 @@ def get_daily_activity():
             AuditEvent.created_at >= m_start,
             AuditEvent.created_at < m_end
         ).count()
-        total_ops = max(audits * 3 + 12, 10)
-        active_sess = max(int(total_ops * 0.75), 8)
+        success_audits = AuditEvent.query.filter_by(company_id=company_id, outcome='SUCCESS').filter(
+            AuditEvent.created_at >= m_start,
+            AuditEvent.created_at < m_end
+        ).count()
         activity_months.append({
             'month': m_name,
-            'active': active_sess,
-            'total': total_ops
+            'active': success_audits,
+            'total': audits
         })
 
     return jsonify({'activity': activity_months}), 200
+
+
+@reports_bp.route('/industry-workforce', methods=['GET'])
+@permission_required('reports.view')
+def get_industry_workforce_report():
+    """Returns real industry-segmented workforce breakdown by locations, teams, attendance, overtime & skills."""
+    from app.models.industry import CompanyLocation, CompanyIndustryConfig
+    from app.models.workforce_ops import ProjectTeam, AttendanceRecord, LeaveRequest, Skill
+    from sqlalchemy import func
+
+    company_id = current_user.primary_company_id
+    cfg = CompanyIndustryConfig.query.filter_by(company_id=company_id).first()
+
+    locations = [l.to_dict() for l in CompanyLocation.query.filter_by(company_id=company_id, is_archived=False).all()]
+    teams = [t.to_dict() for t in ProjectTeam.query.filter_by(company_id=company_id, status='active').all()]
+
+    att_summary = (
+        db.session.query(AttendanceRecord.status, func.count(AttendanceRecord.id))
+        .filter(AttendanceRecord.company_id == company_id)
+        .group_by(AttendanceRecord.status)
+        .all()
+    )
+    overtime_by_loc = (
+        db.session.query(CompanyLocation.name, func.coalesce(func.sum(AttendanceRecord.overtime_hours), 0))
+        .join(AttendanceRecord, CompanyLocation.id == AttendanceRecord.location_id)
+        .filter(CompanyLocation.company_id == company_id)
+        .group_by(CompanyLocation.name)
+        .all()
+    )
+    leave_summary = (
+        db.session.query(LeaveRequest.status, func.count(LeaveRequest.id))
+        .filter(LeaveRequest.company_id == company_id)
+        .group_by(LeaveRequest.status)
+        .all()
+    )
+    joining_exit = {
+        'active': Employee.query.filter_by(company_id=company_id, is_archived=False, employment_status=EmploymentStatus.ACTIVE.value).count(),
+        'probation': Employee.query.filter_by(company_id=company_id, is_archived=False, employment_status=EmploymentStatus.PROBATION.value).count(),
+        'offboarded_or_archived': Employee.query.filter(
+            Employee.company_id == company_id,
+            db.or_(Employee.is_archived == True, Employee.employment_status.in_(['resigned', 'offboarded', 'terminated']))
+        ).count(),
+    }
+
+    return jsonify({
+        'industry_key': cfg.industry_key if cfg else 'it_software',
+        'industry_label': cfg.industry_label if cfg else 'IT & Software',
+        'locations': locations,
+        'teams': teams,
+        'attendance_breakdown': {s: int(c) for s, c in att_summary},
+        'overtime_by_location': [{'location': n, 'overtime_hours': float(h)} for n, h in overtime_by_loc],
+        'leave_breakdown': {s: int(c) for s, c in leave_summary},
+        'joining_exit': joining_exit,
+        'skills_count': Skill.query.filter_by(company_id=company_id, is_active=True).count(),
+    }), 200
 

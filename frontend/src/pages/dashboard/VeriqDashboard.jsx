@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { industryAPI } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import {
   Users,
   ShieldCheck,
@@ -67,6 +69,14 @@ export default function VeriqDashboard({
   const [period, setPeriod] = useState('monthly');
   const [searchQuery, setSearchQuery] = useState('');
   const [trustProfileEmpId, setTrustProfileEmpId] = useState(null);
+  const [industryDash, setIndustryDash] = useState(null);
+  const { industryConfig } = useAuth();
+
+  useEffect(() => {
+    industryAPI.getDashboardMetrics()
+      .then((res) => setIndustryDash(res.data))
+      .catch(() => {});
+  }, []);
 
   // Metrics from Backend
   const totalEmployees = summary?.headcount?.total ?? summary?.total_employees ?? recentEmployees.length;
@@ -591,6 +601,70 @@ export default function VeriqDashboard({
           </button>
         </div>
       </div>
+
+      {/* ── INDUSTRY-SPECIFIC DYNAMIC WORKSPACE WIDGETS ────────── */}
+      {industryDash?.metrics && (
+        <div className="rounded-2xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border dark:border-brandDark-border pb-3">
+            <div>
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#138A83] dark:text-[#55C7BA]">
+                {industryDash.industry_label || industryConfig?.industry_label || 'Workspace'} Intelligence
+              </span>
+              <h3 className="font-heading font-bold text-base text-brand-text dark:text-brandDark-text">
+                Live Industry Operational Metrics
+              </h3>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button onClick={() => navigate('/teams')} className="px-3 py-1 rounded-lg bg-[#356AE6]/10 text-[#356AE6] dark:text-[#7AA2FF] font-semibold hover:bg-[#356AE6]/20">
+                {industryConfig?.terminology?.team_label || 'Teams & Work'} →
+              </button>
+              <button onClick={() => navigate('/skills')} className="px-3 py-1 rounded-lg bg-[#138A83]/10 text-[#138A83] dark:text-[#55C7BA] font-semibold hover:bg-[#138A83]/20">
+                {industryConfig?.terminology?.skills_label || 'Skills & Certs'} →
+              </button>
+              <button onClick={() => navigate('/attendance')} className="px-3 py-1 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/20">
+                Shifts &amp; Attendance →
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              [industryConfig?.terminology?.unit_plural || 'Locations', industryDash.metrics.total_locations],
+              [industryConfig?.terminology?.team_label || 'Active Teams', industryDash.metrics.total_teams],
+              ['Open Assignments', industryDash.metrics.open_work_items],
+              ['Skills Tracked', industryDash.metrics.total_skills],
+              ['Present Today', industryDash.metrics.present_today],
+              ['Overtime (Month)', `${industryDash.metrics.monthly_overtime_hours}h`],
+            ].map(([lbl, val]) => (
+              <div key={lbl} className="p-3 rounded-xl bg-brand-bg/50 dark:bg-brandDark-cardSecondary border border-brand-border/60 dark:border-brandDark-border">
+                <div className="text-[11px] font-medium text-brand-text-secondary dark:text-brandDark-text-secondary truncate">{lbl}</div>
+                <div className="font-heading font-extrabold text-xl text-brand-text dark:text-brandDark-text mt-1">{val ?? 0}</div>
+              </div>
+            ))}
+          </div>
+
+          {industryDash.team_workload?.length > 0 && (
+            <div className="pt-2 border-t border-brand-border/60 dark:border-brandDark-border">
+              <div className="text-[11px] font-mono uppercase text-brand-text-secondary dark:text-brandDark-text-secondary mb-2 font-bold">
+                Team Workload Snapshot
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                {industryDash.team_workload.slice(0, 3).map((tw) => (
+                  <div key={tw.id} className="p-2.5 rounded-xl border border-brand-border dark:border-brandDark-border flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-brand-text dark:text-brandDark-text">{tw.name}</div>
+                      <div className="text-[11px] text-brand-text-secondary dark:text-brandDark-text-secondary">Lead: {tw.leader} • {tw.members} members</div>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#356AE6]/10 text-[#356AE6] dark:text-[#7AA2FF]">
+                      {tw.open_tasks} open
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Trust Profile Drawer */}
       {trustProfileEmpId && (

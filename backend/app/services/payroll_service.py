@@ -36,7 +36,9 @@ class PayrollService:
         company_id = period.company_id
         active_employees = Employee.query.filter_by(
             company_id=company_id,
-            employment_status=EmploymentStatus.ACTIVE.value
+            employment_status=EmploymentStatus.ACTIVE.value,
+            is_approved=True,
+            is_archived=False
         ).all()
 
         components = SalaryComponent.query.filter_by(company_id=company_id).all()

@@ -1,18 +1,35 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import api, { authAPI } from '../services/api';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import api, { authAPI, industryAPI } from '../services/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [industryConfig, setIndustryConfig] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const loadWorkspaceConfig = useCallback(async (activeUser) => {
+    if (!activeUser || (activeUser.role || '').toUpperCase() === 'SUPER_ADMIN' || !activeUser.company_id) {
+      setIndustryConfig(null);
+      return;
+    }
+    try {
+      const res = await industryAPI.getWorkspace();
+      setIndustryConfig(res.data?.config || null);
+    } catch {
+      setIndustryConfig(null);
+    }
+  }, []);
 
   const checkAuth = async () => {
     try {
       const response = await authAPI.me();
-      setUser(response.data.user);
+      const loadedUser = response.data.user;
+      setUser(loadedUser);
+      await loadWorkspaceConfig(loadedUser);
     } catch {
       setUser(null);
+      setIndustryConfig(null);
     } finally {
       setLoading(false);
     }
@@ -24,23 +41,27 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const response = await authAPI.login({ email, password });
-    setUser(response.data.user);
+    const loggedUser = response.data.user;
+    setUser(loggedUser);
+    await loadWorkspaceConfig(loggedUser);
     return response.data;
   };
 
   const register = async (data) => {
     let response;
-    if (data?.invitation_token || data?.token || (data?.endpoint && data.endpoint !== '/auth/register-company')) {
+    const isCompanyReg = !data?.invitation_token && !data?.token && (!data?.endpoint || data.endpoint === '/auth/register-company' || data.endpoint === '/auth/register/company');
+    if (isCompanyReg) {
+      response = await authAPI.registerCompany(data);
+    } else {
       const endpoint = data.endpoint || '/auth/accept-invitation';
       response = await api.post(endpoint, {
         ...data,
         token: data.token || data.invitation_token,
       });
-    } else {
-      response = await authAPI.registerCompany(data);
     }
     if (response.data?.user) {
       setUser(response.data.user);
+      await loadWorkspaceConfig(response.data.user);
     }
     return response.data;
   };
@@ -50,41 +71,64 @@ export function AuthProvider({ children }) {
       await authAPI.logout();
     } finally {
       setUser(null);
+      setIndustryConfig(null);
     }
   };
 
   const roleHelpers = useMemo(() => {
     const role = (user?.role || '').toUpperCase();
+    const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
+    const enabledModules = Array.isArray(industryConfig?.enabled_modules) ? industryConfig.enabled_modules : [];
+
     const isSuperAdmin = role === 'SUPER_ADMIN';
-    const isCompanyAdmin = role === 'COMPANY_ADMIN';
+    const isCompanyOwner = role === 'COMPANY_OWNER';
+    const isCompanyAdmin = role === 'COMPANY_ADMIN' || isCompanyOwner;
     const isHRManager = role === 'HR_MANAGER';
     const isEmployee = role === 'EMPLOYEE';
+    const isCustomRole = role === 'CUSTOM';
+
+    const hasPermission = (permCode) => {
+      if (isCompanyAdmin && !isSuperAdmin) return true;
+      return permissions.includes(permCode);
+    };
+
+    const hasModule = (moduleSlug) => {
+      if (!industryConfig) return true;
+      return enabledModules.includes(moduleSlug);
+    };
 
     return {
       role,
+      permissions,
+      enabledModules,
       isSuperAdmin,
+      isCompanyOwner,
       isCompanyAdmin,
       isHRManager,
       isEmployee,
-      // Common aliases used across components
+      isCustomRole,
+      hasPermission,
+      hasModule,
       isAdmin: isCompanyAdmin || isSuperAdmin,
       isHR: isHRManager,
-      // Permission helpers
-      canManageCompany: isCompanyAdmin,
-      canManageHR: isCompanyAdmin || isHRManager,
-      canViewReports: isCompanyAdmin || isHRManager,
-      canRunValidation: isCompanyAdmin || isHRManager,
-      canApprovePayroll: isCompanyAdmin,
-      canProcessPayroll: isCompanyAdmin || isHRManager,
+      canManageCompany: isCompanyAdmin || hasPermission('company.settings.manage'),
+      canManageHR: isCompanyAdmin || isHRManager || hasPermission('employees.manage'),
+      canViewReports: isCompanyAdmin || isHRManager || hasPermission('reports.view'),
+      canRunValidation: isCompanyAdmin || isHRManager || hasPermission('validation.run'),
+      canApprovePayroll: isCompanyAdmin || hasPermission('payroll.approve'),
+      canProcessPayroll: isCompanyAdmin || isHRManager || hasPermission('payroll.process'),
       canAccessSuperAdmin: isSuperAdmin,
     };
-  }, [user]);
+  }, [user, industryConfig]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         setUser,
+        industryConfig,
+        setIndustryConfig,
+        refreshWorkspace: () => loadWorkspaceConfig(user),
         loading,
         login,
         register,

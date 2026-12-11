@@ -100,8 +100,15 @@ export default function Topbar({ setMobileOpen }) {
       case 'tqm': return 'Data Quality Management';
       case 'audit': return 'Audit Trail & Health';
       case 'reports': return 'Workforce Reports';
-      case 'invitations': return 'Team Invitations';
+      case 'invitations': return 'Users & Invitations';
       case 'settings': return 'Company Settings';
+      case 'workspace-config': return 'Workspace Template Builder';
+      case 'locations': return 'Locations & Operational Units';
+      case 'teams': return 'Teams & Work Allocation';
+      case 'skills': return 'Skills & Certifications';
+      case 'attendance': return 'Attendance, Shifts & Leaves';
+      case 'roles': return 'Roles & Permissions';
+      case 'approvals': return 'Four-Eyes Approval Center';
       case 'my-profile': return 'My Profile';
       case 'my-corrections': return 'Correction Requests';
       case 'my-payslips': return 'My Payslips';
@@ -121,15 +128,22 @@ export default function Topbar({ setMobileOpen }) {
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <span className="font-heading font-extrabold text-lg md:text-xl text-brand-text dark:text-brandDark-text tracking-tight">
             {getBreadcrumbTitle()}
           </span>
           {user?.company_name ? (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 dark:bg-brandDark-card text-brand-text-secondary dark:text-brandDark-text-secondary border border-brand-border dark:border-brandDark-border shadow-xs">
-              <Building2 className="w-3.5 h-3.5 text-brand-primary dark:text-brandDark-primary" />
-              {user.company_name}
-            </span>
+            <>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 dark:bg-brandDark-card text-brand-text-secondary dark:text-brandDark-text-secondary border border-brand-border dark:border-brandDark-border shadow-xs">
+                <Building2 className="w-3.5 h-3.5 text-brand-primary dark:text-brandDark-primary" />
+                {user.company_name}
+              </span>
+              {user.company_industry_label && (
+                <span className="hidden lg:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#138A83]/10 text-[#138A83] dark:text-[#55C7BA] border border-[#138A83]/30">
+                  {user.company_industry_label}
+                </span>
+              )}
+            </>
           ) : user?.role === 'SUPER_ADMIN' ? (
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/80 dark:bg-brandDark-card text-coral border border-coral/30 shadow-xs">
               <ShieldCheck className="w-3.5 h-3.5 text-coral" />

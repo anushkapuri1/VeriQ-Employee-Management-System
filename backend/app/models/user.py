@@ -40,20 +40,38 @@ class User(UserMixin, db.Model):
         return bcrypt.checkpw(password.encode('utf-8'), self.password_hash.encode('utf-8'))
 
     @property
+    def primary_membership(self):
+        return self.memberships.filter_by(is_active=True).first()
+
+    @property
     def primary_company_id(self):
-        membership = self.memberships.filter_by(is_active=True).first()
+        membership = self.primary_membership
         return membership.company_id if membership else None
 
     @property
+    def company_id(self):
+        return self.primary_company_id
+
+    @property
     def primary_company(self):
-        membership = self.memberships.filter_by(is_active=True).first()
+        membership = self.primary_membership
         return membership.company if membership else None
+
+    def get_permissions(self):
+        from app.services.rbac_service import RBACService
+        return RBACService.get_user_permissions(self)
+
+    def has_permission(self, permission_code: str) -> bool:
+        return permission_code in self.get_permissions()
 
     def get_id(self):
         return str(self.id)
 
     def to_dict(self, include_sensitive=False):
-        data = {
+        comp = self.primary_company
+        membership = self.primary_membership
+        ind_cfg = comp.industry_config if comp and hasattr(comp, 'industry_config') else None
+        return {
             'id': self.id,
             'email': self.email,
             'full_name': self.full_name,
@@ -63,11 +81,16 @@ class User(UserMixin, db.Model):
             'is_email_verified': self.is_email_verified,
             'is_active': self.is_active,
             'role': self.role,
+            'custom_role_id': membership.custom_role_id if membership else None,
+            'custom_role_name': membership.custom_role.name if (membership and membership.custom_role) else None,
+            'permissions': self.get_permissions(),
             'company_id': self.primary_company_id,
             'primary_company_id': self.primary_company_id,
-            'company_name': self.primary_company.name if self.primary_company else None,
-            'company_status': self.primary_company.status if self.primary_company else None,
+            'company_name': comp.name if comp else None,
+            'company_status': comp.status if comp else None,
+            'company_industry': ind_cfg.industry_key if ind_cfg else (comp.industry if comp else None),
+            'company_industry_label': ind_cfg.industry_label if ind_cfg else None,
+            'company_logo_url': comp.logo_url if comp else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }
-        return data

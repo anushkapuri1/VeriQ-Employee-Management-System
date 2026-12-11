@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { employeesAPI, departmentsAPI, auditAPI } from '../services/api';
+import { employeesAPI, departmentsAPI, auditAPI, industryAPI } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
@@ -25,23 +26,32 @@ export default function EmployeeFormModal({
     salary_period: 'Annual',
     salary: '',
     department_id: '',
+    location_id: '',
     designation: '',
+    employment_type: 'full_time',
+    custom_fields: {},
     joining_date: new Date().toISOString().split('T')[0],
     status: 'Active',
   });
   const [departments, setDepartments] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
 
+  const { industryConfig } = useAuth();
   const toast = useToast();
+  const customFieldSchema = industryConfig?.custom_fields || [];
 
   useEffect(() => {
-    // Load departments for the dropdown
     departmentsAPI
       .getAll()
       .then((res) => setDepartments(res.data.departments || []))
       .catch(() => toast.error('Failed to load department options'));
+    industryAPI
+      .getLocations()
+      .then((res) => setLocations(res.data.locations || []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -51,12 +61,15 @@ export default function EmployeeFormModal({
         email: employeeToEdit.email || '',
         country: employeeToEdit.country || 'India',
         phone: employeeToEdit.phone || '',
-        salary_currency: employeeToEdit.salary_currency || 'INR',
+        salary_currency: employeeToEdit.currency || employeeToEdit.salary_currency || 'INR',
         salary_period: employeeToEdit.salary_period || 'Annual',
         department_id: employeeToEdit.department_id ? String(employeeToEdit.department_id) : '',
+        location_id: employeeToEdit.location_id ? String(employeeToEdit.location_id) : '',
         designation: employeeToEdit.designation || '',
+        employment_type: employeeToEdit.employment_type || 'full_time',
+        custom_fields: employeeToEdit.custom_fields || {},
         joining_date: employeeToEdit.joining_date || new Date().toISOString().split('T')[0],
-        salary: employeeToEdit.salary ? String(employeeToEdit.salary) : '',
+        salary: employeeToEdit.base_salary != null ? String(employeeToEdit.base_salary) : (employeeToEdit.salary ? String(employeeToEdit.salary) : ''),
         status: employeeToEdit.status || 'Active',
       });
       setIsDirty(false);
@@ -69,7 +82,10 @@ export default function EmployeeFormModal({
         salary_currency: 'INR',
         salary_period: 'Annual',
         department_id: '',
+        location_id: '',
         designation: '',
+        employment_type: 'full_time',
+        custom_fields: {},
         joining_date: new Date().toISOString().split('T')[0],
         salary: '',
         status: 'Active',
@@ -188,9 +204,12 @@ export default function EmployeeFormModal({
         ...formData,
         country: formData.country,
         salary_currency: formData.salary_currency,
+        currency: formData.salary_currency,
         salary_period: formData.salary_period || 'Annual',
         department_id: parseInt(formData.department_id, 10),
+        location_id: formData.location_id ? parseInt(formData.location_id, 10) : null,
         salary: parseFloat(formData.salary),
+        base_salary: parseFloat(formData.salary),
       };
 
       if (employeeToEdit) {
@@ -475,12 +494,84 @@ export default function EmployeeFormModal({
               className="form-input"
             >
               <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-              <option value="On Leave">On Leave</option>
+              <option value="Probation">Probation</option>
+              <option value="Suspended">Suspended</option>
+              <option value="Resigned">Resigned</option>
+              <option value="Offboarded">Offboarded</option>
               <option value="Terminated">Terminated</option>
             </select>
           </div>
         </div>
+
+        {/* Location / Operational Unit & Employment Type */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
+              {industryConfig?.terminology?.unit_singular || 'Assigned Location / Unit'}
+            </label>
+            <select
+              name="location_id"
+              value={formData.location_id}
+              onChange={handleChange}
+              className="form-input"
+            >
+              <option value="">Primary HQ / Default</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-[13.5px] font-semibold text-charcoal-800 dark:text-ivory-200">
+              Employment Type
+            </label>
+            <select
+              name="employment_type"
+              value={formData.employment_type}
+              onChange={handleChange}
+              className="form-input"
+            >
+              <option value="full_time">Full Time</option>
+              <option value="part_time">Part Time</option>
+              <option value="contract">Contract / Vendor</option>
+              <option value="intern">Intern / Trainee</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Dynamic Industry Custom Fields */}
+        {customFieldSchema.length > 0 && (
+          <div className="p-3.5 rounded-xl bg-canvas-subtle dark:bg-charcoal-800/50 border border-canvas-border dark:border-charcoal-700 space-y-3">
+            <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-[#138A83] dark:text-[#55C7BA]">
+              {industryConfig?.industry_label || 'Industry'} Specific Attributes
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {customFieldSchema.map((cf) => (
+                <div key={cf.key} className="space-y-1">
+                  <label className="block text-xs font-semibold text-charcoal-800 dark:text-ivory-200">
+                    {cf.label} {cf.required && <span className="text-coral">*</span>}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.custom_fields?.[cf.key] || ''}
+                    onChange={(e) => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        custom_fields: { ...(prev.custom_fields || {}), [cf.key]: e.target.value },
+                      }));
+                      setIsDirty(true);
+                    }}
+                    placeholder={`Enter ${cf.label}`}
+                    className="form-input text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-canvas-border dark:border-charcoal-700 mt-6">

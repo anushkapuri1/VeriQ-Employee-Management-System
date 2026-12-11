@@ -13,6 +13,7 @@ from app.models.platform_activity import PlatformActivityEvent, CompanyEnrollmen
 from app.models.notification import Notification
 from app.services.audit_service import AuditService
 from app.services.platform_activity_service import PlatformActivityService
+from app.services.industry_engine import IndustryEngine
 from app.utils.decorators import super_admin_required
 
 super_admin_bp = Blueprint('super_admin', __name__, url_prefix='/api/super-admin')
@@ -52,7 +53,7 @@ def platform_stats():
         m_end = m_end.replace(day=1)
         count = Company.query.filter(Company.created_at >= m_start, Company.created_at < m_end).count()
         m_name = m_start.strftime('%b')
-        trend_data.append({'month': m_name, 'companies': max(count, 1 if i == 0 else 0)})
+        trend_data.append({'month': m_name, 'companies': count})
 
     # Company Status Distribution
     status_distribution = [
@@ -200,10 +201,21 @@ def list_companies():
         results.append({
             'id': c.id,
             'name': c.name,
+            'normalized_name': (c.name or '').lower().replace(' ', '-'),
             'legal_name': c.legal_name,
             'registration_number': c.registration_number or f"VRQ-REG-{c.id:04d}",
+            'industry': c.industry or 'it_software',
+            'industry_label': c.industry_config.industry_label if c.industry_config else (c.industry or 'IT & Software'),
+            'company_size': c.company_size,
             'country': c.country,
+            'state': c.state,
+            'city': c.city,
+            'official_email': c.official_email,
+            'contact_number': c.contact_number,
+            'owner_name': c.owner_name,
+            'owner_email': c.owner_email,
             'status': c.status,
+            'verification_status': 'verified' if (c.email_verified_at or (admin_user and admin_user.is_email_verified)) else 'pending',
             'is_active': c.status == CompanyStatus.ACTIVE.value,
             'admin_name': admin_user.full_name if admin_user else 'None',
             'admin_email': admin_user.email if admin_user else 'None',
@@ -323,6 +335,9 @@ def approve_company(company_id: int):
     company.reviewed_by_id = current_user.id
     company.review_notes = reason
     db.session.commit()
+
+    # Ensure industry-specific workspace configuration & defaults are initialized cleanly
+    IndustryEngine.initialize_workspace(company, company.industry)
 
     # Record milestone in timeline & platform activity
     PlatformActivityService.record_enrollment_status(

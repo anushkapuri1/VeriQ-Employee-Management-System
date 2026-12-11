@@ -88,6 +88,12 @@ export const employeesAPI = {
   getMyQuality: () => api.get('/validation/metrics'),
   getTrustProfile: (id) => api.get(`/employees/${id}/trust-profile`),
   getMyTrustProfile: () => api.get('/employees/me/trust-profile'),
+  offboard: (id, data) => api.post(`/employees/${id}/offboard`, data),
+  getDocuments: (id) => api.get(`/employees/${id}/documents`),
+  uploadDocument: (id, formData) => api.post(`/employees/${id}/documents`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
+  deleteDocument: (id, docId) => api.delete(`/employees/${id}/documents/${docId}`),
   exportCsvUrl: '/api/employees/export/csv',
   importCsv: () => Promise.reject(new Error('Import disabled: manual entry only.')),
 };
@@ -232,6 +238,7 @@ export const reportsAPI = {
   getAuditActivity: () => api.get('/reports/audit-activity'),
   getReachTrend: () => api.get('/reports/reach-trend'),
   getDailyActivity: (params) => api.get('/reports/daily-activity', { params }),
+  getIndustryWorkforce: () => api.get('/reports/industry-workforce'),
   exportEmployeesCsvUrl: '/api/employees/export/csv',
 };
 
@@ -276,6 +283,70 @@ export const superAdminAPI = {
   getAudit: (params) => api.get('/super-admin/activity', { params }),
   getOverview: () => api.get('/super-admin/stats'),
   getAudits: () => api.get('/super-admin/activity'),
+};
+
+export const industryAPI = {
+  getTemplates: () => api.get('/industry/templates'),
+  getWorkspace: () => api.get('/industry/workspace'),
+  updateConfig: (data) => api.put('/industry/config', data),
+  getDashboardMetrics: () => api.get('/industry/dashboard-metrics'),
+  getLocations: (params) => api.get('/industry/locations', { params }),
+  createLocation: (data) => api.post('/industry/locations', data),
+  updateLocation: (id, data) => api.put(`/industry/locations/${id}`, data),
+  archiveLocation: (id) => api.delete(`/industry/locations/${id}`),
+};
+
+export const rolesAPI = {
+  getPermissions: () => api.get('/roles/permissions'),
+  getRoles: () => api.get('/roles'),
+  createRole: (data) => api.post('/roles', data),
+  updateRole: (id, data) => api.put(`/roles/${id}`, data),
+  assignRole: (data) => api.post('/roles/assign', data),
+};
+
+export const workspaceAPI = {
+  getSkills: (params) => api.get('/workspace/skills', { params }),
+  createSkill: (data) => api.post('/workspace/skills', data),
+  deleteSkill: (id) => api.delete(`/workspace/skills/${id}`),
+  getEmployeeSkills: (params) => api.get('/workspace/employee-skills', { params }),
+  assignEmployeeSkill: (data) => api.post('/workspace/employee-skills', data),
+  verifyEmployeeSkill: (id) => api.post(`/workspace/employee-skills/${id}/verify`),
+  removeEmployeeSkill: (id) => api.delete(`/workspace/employee-skills/${id}`),
+  getCertifications: (params) => api.get('/workspace/certifications', { params }),
+  createCertification: (data) => api.post('/workspace/certifications', data),
+  verifyCertification: (id) => api.post(`/workspace/certifications/${id}/verify`),
+  deleteCertification: (id) => api.delete(`/workspace/certifications/${id}`),
+  getTeams: () => api.get('/workspace/teams'),
+  createTeam: (data) => api.post('/workspace/teams', data),
+  updateTeam: (id, data) => api.put(`/workspace/teams/${id}`, data),
+  archiveTeam: (id) => api.delete(`/workspace/teams/${id}`),
+  addTeamMember: (teamId, data) => api.post(`/workspace/teams/${teamId}/members`, data),
+  removeTeamMember: (teamId, empId) => api.delete(`/workspace/teams/${teamId}/members/${empId}`),
+  getAssignments: (params) => api.get('/workspace/assignments', { params }),
+  createAssignment: (data) => api.post('/workspace/assignments', data),
+  updateAssignment: (id, data) => api.put(`/workspace/assignments/${id}`, data),
+  deleteAssignment: (id) => api.delete(`/workspace/assignments/${id}`),
+  getWorkload: () => api.get('/workspace/workload'),
+};
+
+export const attendanceAPI = {
+  getShifts: () => api.get('/attendance/shifts'),
+  createShift: (data) => api.post('/attendance/shifts', data),
+  deleteShift: (id) => api.delete(`/attendance/shifts/${id}`),
+  getShiftAllocations: () => api.get('/attendance/shift-allocations'),
+  createShiftAllocation: (data) => api.post('/attendance/shift-allocations', data),
+  deleteShiftAllocation: (id) => api.delete(`/attendance/shift-allocations/${id}`),
+  getRecords: (params) => api.get('/attendance/records', { params }),
+  logRecord: (data) => api.post('/attendance/records', data),
+  checkIn: (data) => api.post('/attendance/check-in', data || {}),
+  checkOut: () => api.post('/attendance/check-out'),
+  getHolidays: () => api.get('/attendance/holidays'),
+  createHoliday: (data) => api.post('/attendance/holidays', data),
+  getLeaveTypes: () => api.get('/attendance/leave-types'),
+  getLeaveBalances: (params) => api.get('/attendance/leave-balances', { params }),
+  getLeaveRequests: () => api.get('/attendance/leave-requests'),
+  submitLeaveRequest: (data) => api.post('/attendance/leave-requests', data),
+  reviewLeaveRequest: (id, data) => api.post(`/attendance/leave-requests/${id}/review`, data),
 };
 
 export default api;

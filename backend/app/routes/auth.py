@@ -13,17 +13,20 @@ from app.models.verification import EmailVerificationToken, PasswordResetToken
 from app.services.email_service import EmailService
 from app.services.phone_service import PhoneService
 from app.services.audit_service import AuditService
+from app.services.platform_activity_service import PlatformActivityService
+from app.services.industry_engine import IndustryEngine
 from app.utils.decorators import auth_required, company_admin_required, hr_manager_required
 from app.utils.sanitization import normalize_email
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
 @auth_bp.route('/register-company', methods=['POST'])
+@auth_bp.route('/register/company', methods=['POST'])
 def register_company():
     """
-    Registers a new company and its initial Company Administrator.
-    Validates company information, prevents duplicate company names,
-    generates an email verification token, and logs audit events.
+    Registers a new multi-industry company and its initial Company Administrator (and optional Owner).
+    Validates company information, saves industry type & location metadata,
+    generates an email verification token, and logs platform & audit events.
     """
     data = request.get_json() or {}
     company_name = (data.get('company_name') or '').strip()
@@ -33,8 +36,20 @@ def register_company():
     legal_name = (data.get('legal_name') or '').strip()
     registration_number = (data.get('registration_number') or '').strip()
     tax_id = (data.get('tax_id') or '').strip()
-    industry = (data.get('industry') or '').strip()
-    country = (data.get('country') or 'US').strip().upper()
+    raw_industry = (data.get('industry') or data.get('industry_type') or 'it_software').strip()
+    industry = IndustryEngine.normalize_industry_key(raw_industry)
+    country = (data.get('country') or 'India').strip()
+    state = (data.get('state') or '').strip() or None
+    city = (data.get('city') or '').strip() or None
+    address = (data.get('address') or '').strip() or None
+    company_size = (data.get('company_size') or '').strip() or None
+    official_email = normalize_email(data.get('official_email') or data.get('company_contact_email')) or admin_email
+    contact_number = (data.get('contact_number') or data.get('phone') or '').strip() or None
+    owner_name = (data.get('owner_name') or admin_name).strip()
+    owner_email = normalize_email(data.get('owner_email')) or admin_email
+    description = (data.get('description') or '').strip() or None
+    logo_url = (data.get('logo_url') or '').strip() or None
+    website = (data.get('website') or data.get('company_website') or '').strip() or None
 
     if not company_name:
         return jsonify({'error': 'Company name is required.'}), 400
@@ -55,14 +70,25 @@ def register_company():
         return jsonify({'error': 'A company with this name has already been registered.'}), 409
 
     try:
-        # Create company with pending_review status
+        # Create company with pending_review status (email verification recorded separately)
         company = Company(
             name=company_name,
             legal_name=legal_name or company_name,
             registration_number=registration_number or None,
             tax_id=tax_id or None,
-            industry=industry or None,
+            industry=industry,
+            company_size=company_size,
             country=country,
+            state=state,
+            city=city,
+            address=address,
+            official_email=official_email,
+            contact_number=contact_number,
+            owner_name=owner_name,
+            owner_email=owner_email,
+            description=description,
+            logo_url=logo_url,
+            website=website,
             status=CompanyStatus.PENDING_REVIEW.value
         )
         db.session.add(company)
@@ -72,6 +98,7 @@ def register_company():
         admin_user = User(
             email=admin_email,
             full_name=admin_name,
+            phone=contact_number,
             role=UserRole.COMPANY_ADMIN.value,
             is_email_verified=False,
             is_active=True
@@ -89,6 +116,9 @@ def register_company():
         )
         db.session.add(membership)
 
+        # Initialize industry workspace config safely (persists industry_key & defaults)
+        IndustryEngine.initialize_workspace(company, industry)
+
         # Create email verification token
         raw_token = secrets.token_urlsafe(32)
         token_hash = EmailVerificationToken.hash_token(raw_token)
@@ -104,6 +134,21 @@ def register_company():
         # Dispatch verification email
         email_result = EmailService.send_verification_email(admin_email, raw_token)
 
+        PlatformActivityService.record_enrollment_status(
+            company_id=company.id,
+            status="registered",
+            actor=admin_user,
+            notes=f"Registered under '{industry}' industry by {admin_email}"
+        )
+        PlatformActivityService.log_activity(
+            action="COMPANY_REGISTERED",
+            company_id=company.id,
+            company_name=company.name,
+            actor=admin_user,
+            status="success",
+            description=f"New {industry} company workspace '{company.name}' registered."
+        )
+
         AuditService.log_event(
             action="COMPANY_REGISTERED",
             actor=admin_user,
@@ -112,6 +157,7 @@ def register_company():
             entity_id=company.id,
             details={
                 'company_name': company.name,
+                'industry': industry,
                 'admin_email': admin_email,
                 'email_dispatch': email_result.get('mode')
             }
@@ -218,7 +264,8 @@ def verify_email():
     token_record.is_consumed = True
 
     # Check if primary company should move to verified if pending
-    if user.role == UserRole.COMPANY_ADMIN.value and user.primary_company:
+    if user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value) and user.primary_company:
+        user.primary_company.email_verified_at = datetime.now(timezone.utc)
         if user.primary_company.status == CompanyStatus.PENDING_REVIEW.value:
             user.primary_company.status = CompanyStatus.VERIFIED.value
 

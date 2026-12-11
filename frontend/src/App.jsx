@@ -33,6 +33,12 @@ import VerifyEmail from './pages/VerifyEmail';
 import Payroll from './pages/Payroll';
 import MyPayslips from './pages/employee/MyPayslips';
 import ApprovalCenter from './pages/ApprovalCenter';
+import WorkspaceConfig from './pages/industry/WorkspaceConfig';
+import LocationsManagement from './pages/industry/LocationsManagement';
+import TeamsAndWork from './pages/industry/TeamsAndWork';
+import SkillsAndCerts from './pages/industry/SkillsAndCerts';
+import AttendanceLeave from './pages/attendance/AttendanceLeave';
+import RolesPermissions from './pages/admin/RolesPermissions';
 
 // Route guard requiring authenticated user
 function ProtectedRoute({ children }) {
@@ -211,6 +217,14 @@ export default function App() {
                 <Route path="audit" element={<AuditTrail />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="settings" element={<Settings />} />
+
+                {/* Multi-Industry Operations & RBAC */}
+                <Route path="workspace-config" element={<WorkspaceConfig />} />
+                <Route path="locations" element={<LocationsManagement />} />
+                <Route path="teams" element={<TeamsAndWork />} />
+                <Route path="skills" element={<SkillsAndCerts />} />
+                <Route path="attendance" element={<AttendanceLeave />} />
+                <Route path="roles" element={<RolesPermissions />} />
 
                 {/* Super Admin Platform Routes */}
                 <Route path="super-admin" element={<SuperAdminDashboard />} />

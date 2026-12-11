@@ -615,8 +615,13 @@ export default function SuperAdminDashboard() {
                           <div className="font-bold text-sm text-charcoal-900 dark:text-ivory">
                             {c.name}
                           </div>
-                          <div className="text-2xs font-mono text-muted">
-                            slug: {c.normalized_name}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#356AE6]/10 text-[#356AE6] dark:text-[#7AA2FF]">
+                              {c.industry_label || c.industry || 'IT & Software'}
+                            </span>
+                            <span className="text-2xs font-mono text-muted">
+                              {c.city ? `${c.city} • ` : ''}slug: {c.normalized_name}
+                            </span>
                           </div>
                         </td>
 

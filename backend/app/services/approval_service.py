@@ -91,8 +91,11 @@ class ApprovalService:
         if not req:
             return {'success': False, 'message': 'Approval request not found.', 'code': 404}
 
-        if req.company_id != reviewer.primary_company_id or reviewer.role != UserRole.COMPANY_ADMIN.value:
-            return {'success': False, 'message': 'Only Company Admin can approve change requests.', 'code': 403}
+        if req.company_id != reviewer.primary_company_id or (
+            reviewer.role not in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value)
+            and not reviewer.has_permission('approvals.decide')
+        ):
+            return {'success': False, 'message': 'Only Company Admin or Owner can approve change requests.', 'code': 403}
 
         # Prevent unauthorized self-approval if admin somehow submitted as requester
         if req.requester_id == reviewer.id:
@@ -139,6 +142,18 @@ class ApprovalService:
                         emp.base_salary = Decimal(str(val))
                     if 'currency' in proposed:
                         emp.currency = proposed['currency']
+                    if 'designation' in proposed:
+                        emp.designation = proposed['designation']
+                    if 'employment_type' in proposed:
+                        emp.employment_type = proposed['employment_type']
+                    if 'location_id' in proposed:
+                        emp.location_id = proposed['location_id'] or None
+                    if 'reporting_manager_id' in proposed:
+                        emp.reporting_manager_id = proposed['reporting_manager_id'] or None
+                    if 'custom_fields' in proposed and isinstance(proposed['custom_fields'], dict):
+                        cf = dict(emp.custom_fields_json or {})
+                        cf.update(proposed['custom_fields'])
+                        emp.custom_fields_json = cf
                     emp.updated_at = now
 
             req.status = ApprovalStatus.APPROVED.value
@@ -216,8 +231,11 @@ class ApprovalService:
         if not req:
             return {'success': False, 'message': 'Approval request not found.', 'code': 404}
 
-        if req.company_id != reviewer.primary_company_id or reviewer.role != UserRole.COMPANY_ADMIN.value:
-            return {'success': False, 'message': 'Only Company Admin can reject change requests.', 'code': 403}
+        if req.company_id != reviewer.primary_company_id or (
+            reviewer.role not in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value)
+            and not reviewer.has_permission('approvals.decide')
+        ):
+            return {'success': False, 'message': 'Only Company Admin or Owner can reject change requests.', 'code': 403}
 
         if req.status != ApprovalStatus.PENDING.value:
             return {'success': False, 'message': f"Request has already been processed (Current status: {req.status}).", 'code': 400}
@@ -277,8 +295,11 @@ class ApprovalService:
         if not req:
             return {'success': False, 'message': 'Approval request not found.', 'code': 404}
 
-        if req.company_id != reviewer.primary_company_id or reviewer.role != UserRole.COMPANY_ADMIN.value:
-            return {'success': False, 'message': 'Only Company Admin can request changes.', 'code': 403}
+        if req.company_id != reviewer.primary_company_id or (
+            reviewer.role not in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value)
+            and not reviewer.has_permission('approvals.decide')
+        ):
+            return {'success': False, 'message': 'Only Company Admin or Owner can request changes.', 'code': 403}
 
         if req.status != ApprovalStatus.PENDING.value:
             return {'success': False, 'message': f"Request has already been processed (Current status: {req.status}).", 'code': 400}

@@ -2,11 +2,14 @@ import enum
 
 class UserRole(str, enum.Enum):
     SUPER_ADMIN = "SUPER_ADMIN"
+    COMPANY_OWNER = "COMPANY_OWNER"
     COMPANY_ADMIN = "COMPANY_ADMIN"
     HR_MANAGER = "HR_MANAGER"
     EMPLOYEE = "EMPLOYEE"
+    CUSTOM = "CUSTOM"
 
 class CompanyStatus(str, enum.Enum):
+    PENDING_EMAIL_VERIFICATION = "pending_email_verification"
     PENDING_REVIEW = "pending_review"
     VERIFIED = "verified"
     ACTIVE = "active"
@@ -17,6 +20,8 @@ class EmploymentStatus(str, enum.Enum):
     ACTIVE = "active"
     PROBATION = "probation"
     SUSPENDED = "suspended"
+    RESIGNED = "resigned"
+    OFFBOARDED = "offboarded"
     TERMINATED = "terminated"
 
 class InvitationStatus(str, enum.Enum):

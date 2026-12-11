@@ -21,7 +21,8 @@ import {
   ChevronRight,
   ExternalLink
 } from 'lucide-react';
-import { employeesAPI } from '../../services/api';
+import { employeesAPI, workspaceAPI } from '../../services/api';
+import { useToast } from '../../context/ToastContext';
 import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -31,9 +32,26 @@ import TrustProfileDrawer from '../../components/employees/TrustProfileDrawer';
 export default function EmployeeProfile() {
   const [employee, setEmployee] = useState(null);
   const [trustProfile, setTrustProfile] = useState(null);
+  const [skills, setSkills] = useState([]);
+  const [certs, setCerts] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [trustDrawerOpen, setTrustDrawerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const toast = useToast();
+
+  const loadExtendedProfile = async (empId) => {
+    if (!empId) return;
+    const [sk, ct, dc] = await Promise.all([
+      workspaceAPI.getEmployeeSkills({ employee_id: empId }).catch(() => ({ data: { employee_skills: [] } })),
+      workspaceAPI.getCertifications({ employee_id: empId }).catch(() => ({ data: { certifications: [] } })),
+      employeesAPI.getDocuments(empId).catch(() => ({ data: { documents: [] } })),
+    ]);
+    setSkills(sk.data.employee_skills || []);
+    setCerts(ct.data.certifications || []);
+    setDocuments(dc.data.documents || []);
+  };
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -43,9 +61,13 @@ export default function EmployeeProfile() {
           employeesAPI.getMyProfile(),
           employeesAPI.getMyTrustProfile().catch(() => ({ data: null }))
         ]);
-        setEmployee(empRes.data.employee);
+        const emp = empRes.data.employee;
+        setEmployee(emp);
         if (trustRes?.data) {
           setTrustProfile(trustRes.data);
+        }
+        if (emp?.id) {
+          await loadExtendedProfile(emp.id);
         }
       } catch (err) {
         console.error('Failed to load profile:', err);
@@ -55,6 +77,24 @@ export default function EmployeeProfile() {
     };
     loadProfile();
   }, []);
+
+  const handleUploadDoc = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !employee?.id) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('doc_type', 'Employee_Document');
+    try {
+      setUploadingDoc(true);
+      await employeesAPI.uploadDocument(employee.id, fd);
+      toast.success('Document uploaded securely.');
+      await loadExtendedProfile(employee.id);
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Document upload failed');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
 
   if (loading) {
     return <LoadingState message="Fetching official workforce record..." />;
@@ -371,6 +411,57 @@ export default function EmployeeProfile() {
               </span>
             </div>
           </div>
+        </Card>
+      </div>
+
+      {/* Skills, Certifications & Secure Documents */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="p-6 space-y-3">
+          <h2 className="font-display font-extrabold text-base text-charcoal-900 dark:text-ivory">
+            Verified Skills &amp; Certifications
+          </h2>
+          {skills.length === 0 && certs.length === 0 ? (
+            <p className="text-xs text-muted">No skills or certifications assigned to your profile yet.</p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {skills.map((s) => (
+                <div key={s.id} className="p-2.5 rounded-xl bg-ivory-100/60 dark:bg-charcoal-800/50 flex items-center justify-between">
+                  <span className="font-bold">{s.skill_name} ({s.skill_category})</span>
+                  <span className="font-mono text-teal">Level {s.proficiency_level}/5</span>
+                </div>
+              ))}
+              {certs.map((c) => (
+                <div key={c.id} className="p-2.5 rounded-xl bg-ivory-100/60 dark:bg-charcoal-800/50 flex items-center justify-between">
+                  <span>{c.title} • {c.issuing_authority}</span>
+                  <span className="font-mono uppercase text-[11px]">{c.verification_status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-extrabold text-base text-charcoal-900 dark:text-ivory">
+              My Documents
+            </h2>
+            <label className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#356AE6] text-white cursor-pointer hover:opacity-90">
+              {uploadingDoc ? 'Uploading...' : 'Upload PDF/Image'}
+              <input type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.txt" onChange={handleUploadDoc} disabled={uploadingDoc} />
+            </label>
+          </div>
+          {documents.length === 0 ? (
+            <p className="text-xs text-muted">No documents uploaded yet. Allowed: PDF, PNG, JPG, DOC/DOCX, TXT (max 5 MB).</p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {documents.map((d) => (
+                <div key={d.id} className="p-2.5 rounded-xl bg-ivory-100/60 dark:bg-charcoal-800/50 flex items-center justify-between">
+                  <span className="font-semibold truncate">{d.file_name}</span>
+                  <span className="font-mono text-[11px] text-teal uppercase">{d.verification_status}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
 

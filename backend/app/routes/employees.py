@@ -1,13 +1,18 @@
 import csv
 import io
+import os
+import secrets
 from datetime import datetime, date, timezone
 from decimal import Decimal
-from flask import Blueprint, request, jsonify, Response
+from flask import Blueprint, request, jsonify, Response, current_app, send_file
 from flask_login import current_user
+from werkzeug.utils import secure_filename
 from app.models.base import db
 from app.models.enums import UserRole, EmploymentStatus, DefectStatus, AuditOutcome, ApprovalCategory
 from app.models.employee import Employee
 from app.models.department import Department
+from app.models.industry import CompanyLocation
+from app.models.workforce_ops import EmployeeDocument
 from app.models.defect import DataDefect
 from app.models.audit import AuditEvent
 from app.services.audit_service import AuditService
@@ -15,6 +20,9 @@ from app.services.phone_service import PhoneService
 from app.services.approval_service import ApprovalService
 from app.utils.decorators import auth_required, hr_manager_required
 from app.utils.sanitization import normalize_email, sanitize_csv_cell
+
+ALLOWED_DOC_EXTENSIONS = {'pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx', 'txt'}
+MAX_DOC_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 employees_bp = Blueprint('employees', __name__, url_prefix='/api/employees')
 
@@ -191,7 +199,12 @@ def get_employees():
     sort_by = request.args.get('sort_by', 'id')
     sort_dir = request.args.get('sort_dir', 'desc').lower()
 
+    include_archived = request.args.get('include_archived', 'false').lower() == 'true'
+    location_id = request.args.get('location_id')
+
     query = Employee.query.filter_by(company_id=company_id)
+    if not include_archived:
+        query = query.filter_by(is_archived=False)
 
     # Search by name, employee ID, or email
     if search:
@@ -201,13 +214,20 @@ def get_employees():
                 Employee.first_name.ilike(search_filter),
                 Employee.last_name.ilike(search_filter),
                 Employee.employee_id_number.ilike(search_filter),
-                Employee.email.ilike(search_filter)
+                Employee.email.ilike(search_filter),
+                Employee.designation.ilike(search_filter)
             )
         )
 
     if department_id:
         try:
             query = query.filter_by(department_id=int(department_id))
+        except ValueError:
+            pass
+
+    if location_id:
+        try:
+            query = query.filter_by(location_id=int(location_id))
         except ValueError:
             pass
 
@@ -290,6 +310,11 @@ def create_employee():
     country_code_map = {'United States': 'US', 'India': 'IN', 'United Kingdom': 'GB', 'Canada': 'CA', 'Australia': 'AU', 'Germany': 'DE', 'France': 'FR'}
     phone_country = country_code_map.get(raw_country, raw_country[:10])
     dept_id = data.get('department_id')
+    location_id = data.get('location_id')
+    reporting_manager_id = data.get('reporting_manager_id')
+    designation = (data.get('designation') or '').strip() or None
+    employment_type = (data.get('employment_type') or 'full_time').strip()
+    custom_fields = data.get('custom_fields') if isinstance(data.get('custom_fields'), dict) else {}
     status = data.get('employment_status') or data.get('status') or EmploymentStatus.ACTIVE.value
     joining_date_str = data.get('joining_date') or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     base_salary_val = data.get('base_salary') if data.get('base_salary') is not None else data.get('salary', 0)
@@ -372,6 +397,14 @@ def create_employee():
         else:
             phone_norm = phone
 
+    # Validate location & reporting manager if provided
+    if location_id and not CompanyLocation.query.filter_by(id=location_id, company_id=company_id).first():
+        _log_create_block('Selected location does not exist in your organization.')
+        return jsonify({'error': 'Selected location does not exist in your organization.'}), 400
+    if reporting_manager_id and not Employee.query.filter_by(id=reporting_manager_id, company_id=company_id).first():
+        _log_create_block('Selected reporting manager does not exist in your organization.')
+        return jsonify({'error': 'Selected reporting manager does not exist in your organization.'}), 400
+
     # Check if HR Manager requires approval for employee creation
     is_hr = current_user.role == UserRole.HR_MANAGER.value
     requires_approval = is_hr and ApprovalService.is_approval_required(company_id, ApprovalCategory.EMPLOYEE_CREATION.value)
@@ -385,6 +418,11 @@ def create_employee():
         phone=phone_norm,
         phone_country=phone_country,
         department_id=dept_id or None,
+        location_id=location_id or None,
+        reporting_manager_id=reporting_manager_id or None,
+        designation=designation,
+        employment_type=employment_type,
+        custom_fields_json=custom_fields,
         employment_status='pending_approval' if requires_approval else status,
         is_approved=not requires_approval,
         joining_date=joining_date,
@@ -559,6 +597,25 @@ def update_employee(emp_id: int):
         else:
             employee.phone = None
 
+    if 'designation' in data:
+        employee.designation = (data['designation'] or '').strip() or None
+    if 'employment_type' in data and data['employment_type']:
+        employee.employment_type = data['employment_type'].strip()
+    if 'location_id' in data:
+        loc_id = data['location_id'] or None
+        if loc_id and not CompanyLocation.query.filter_by(id=loc_id, company_id=company_id).first():
+            return jsonify({'error': 'Invalid location selected.'}), 400
+        employee.location_id = loc_id
+    if 'reporting_manager_id' in data:
+        mgr_id = data['reporting_manager_id'] or None
+        if mgr_id and (int(mgr_id) == employee.id or not Employee.query.filter_by(id=mgr_id, company_id=company_id).first()):
+            return jsonify({'error': 'Invalid reporting manager selected.'}), 400
+        employee.reporting_manager_id = mgr_id
+    if 'custom_fields' in data and isinstance(data['custom_fields'], dict):
+        cf = dict(employee.custom_fields_json or {})
+        cf.update(data['custom_fields'])
+        employee.custom_fields_json = cf
+
     if requires_approval:
         # Roll back uncommitted in-memory changes on employee instance
         db.session.rollback()
@@ -615,7 +672,7 @@ def update_employee(emp_id: int):
 @employees_bp.route('/<int:emp_id>', methods=['DELETE'])
 @hr_manager_required
 def delete_employee(emp_id: int):
-    """Deletes an employee record with audit log."""
+    """Archives an employee record safely instead of permanent destruction (supports ?permanent=true for unapproved drafts)."""
     company_id = current_user.primary_company_id
     employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
     if not employee:
@@ -623,12 +680,23 @@ def delete_employee(emp_id: int):
 
     emp_code = employee.employee_id_number
     emp_email = employee.email
+    permanent = request.args.get('permanent', 'false').lower() == 'true'
 
-    db.session.delete(employee)
+    if permanent and not employee.is_approved:
+        db.session.delete(employee)
+        action_name = "EMPLOYEE_DELETED"
+        msg = f"Unapproved employee draft '{emp_code}' removed."
+    else:
+        employee.is_archived = True
+        if employee.employment_status == EmploymentStatus.ACTIVE.value:
+            employee.employment_status = EmploymentStatus.OFFBOARDED.value
+        action_name = "EMPLOYEE_ARCHIVED"
+        msg = f"Employee record '{emp_code}' archived safely (audit & payroll retention preserved)."
+
     db.session.commit()
 
     AuditService.log_event(
-        action="EMPLOYEE_DELETED",
+        action=action_name,
         actor=current_user,
         company_id=company_id,
         entity_type="employee",
@@ -636,7 +704,134 @@ def delete_employee(emp_id: int):
         details={'employee_id_number': emp_code, 'email': emp_email}
     )
 
-    return jsonify({'message': f"Employee record '{emp_code}' deleted successfully."}), 200
+    return jsonify({'message': msg}), 200
+
+
+@employees_bp.route('/<int:emp_id>/offboard', methods=['POST'])
+@hr_manager_required
+def offboard_employee(emp_id: int):
+    """Processes resignation, offboarding timeline, and final settlement calculation."""
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee record not found.'}), 404
+
+    data = request.get_json() or {}
+    resign_str = data.get('resignation_date')
+    offboard_str = data.get('offboarding_date') or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    reason = (data.get('reason') or data.get('offboarding_reason') or 'Resignation / Exit').strip()
+
+    try:
+        if resign_str:
+            employee.resignation_date = datetime.strptime(resign_str[:10], '%Y-%m-%d').date()
+        employee.offboarding_date = datetime.strptime(offboard_str[:10], '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Dates must be in YYYY-MM-DD format.'}), 400
+
+    employee.offboarding_reason = reason
+    employee.employment_status = EmploymentStatus.OFFBOARDED.value
+    if data.get('final_settlement_amount') is not None:
+        employee.final_settlement_amount = Decimal(str(data['final_settlement_amount']))
+    else:
+        employee.final_settlement_amount = employee.base_salary or Decimal('0.00')
+    employee.final_settlement_status = data.get('final_settlement_status') or 'calculated'
+    if data.get('archive'):
+        employee.is_archived = True
+
+    db.session.commit()
+    AuditService.log_event(
+        action="EMPLOYEE_OFFBOARDED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        entity_id=employee.id,
+        details={
+            'employee_id_number': employee.employee_id_number,
+            'settlement_status': employee.final_settlement_status,
+        }
+    )
+    return jsonify({'message': 'Employee offboarding and final settlement recorded.', 'employee': employee.to_dict()}), 200
+
+
+@employees_bp.route('/<int:emp_id>/documents', methods=['GET'])
+@auth_required
+def list_employee_documents(emp_id: int):
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee not found.'}), 404
+    if current_user.role == UserRole.EMPLOYEE.value and employee.user_id != current_user.id:
+        return jsonify({'error': 'Access denied.'}), 403
+    docs = EmployeeDocument.query.filter_by(company_id=company_id, employee_id=employee.id).order_by(EmployeeDocument.created_at.desc()).all()
+    return jsonify({'documents': [d.to_dict() for d in docs]}), 200
+
+
+@employees_bp.route('/<int:emp_id>/documents', methods=['POST'])
+@auth_required
+def upload_employee_document(emp_id: int):
+    company_id = current_user.primary_company_id
+    employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not employee:
+        return jsonify({'error': 'Employee not found.'}), 404
+
+    is_hr = current_user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value, UserRole.HR_MANAGER.value) or current_user.has_permission('employees.manage')
+    if not is_hr and employee.user_id != current_user.id:
+        return jsonify({'error': 'Permission denied.'}), 403
+
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file attached.'}), 400
+    file = request.files['file']
+    if not file or not file.filename:
+        return jsonify({'error': 'Invalid filename.'}), 400
+
+    ext = file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
+    if ext not in ALLOWED_DOC_EXTENSIONS:
+        return jsonify({'error': f"Unsupported file type '.{ext}'. Allowed: {', '.join(sorted(ALLOWED_DOC_EXTENSIONS))}"}), 400
+
+    file.seek(0, os.SEEK_END)
+    size = file.tell()
+    file.seek(0)
+    if size > MAX_DOC_SIZE_BYTES:
+        return jsonify({'error': 'File size exceeds 5 MB limit.'}), 400
+
+    upload_dir = os.path.join(current_app.instance_path, 'uploads', f'company_{company_id}', f'emp_{employee.id}')
+    os.makedirs(upload_dir, exist_ok=True)
+    safe_name = secure_filename(file.filename)
+    stored_name = f"{secrets.token_hex(8)}_{safe_name}"
+    full_path = os.path.join(upload_dir, stored_name)
+    file.save(full_path)
+
+    doc = EmployeeDocument(
+        company_id=company_id,
+        employee_id=employee.id,
+        doc_type=(request.form.get('doc_type') or 'ID_Proof').strip(),
+        file_name=safe_name,
+        stored_path=full_path,
+        mime_type=file.mimetype,
+        file_size=size,
+        verification_status='verified' if is_hr else 'pending',
+        uploaded_by_id=current_user.id,
+    )
+    db.session.add(doc)
+    db.session.commit()
+    return jsonify({'message': 'Document uploaded securely.', 'document': doc.to_dict()}), 201
+
+
+@employees_bp.route('/<int:emp_id>/documents/<int:doc_id>', methods=['DELETE'])
+@hr_manager_required
+def delete_employee_document(emp_id: int, doc_id: int):
+    company_id = current_user.primary_company_id
+    doc = EmployeeDocument.query.filter_by(id=doc_id, employee_id=emp_id, company_id=company_id).first()
+    if not doc:
+        return jsonify({'error': 'Document not found.'}), 404
+    if doc.stored_path and os.path.exists(doc.stored_path):
+        try:
+            os.remove(doc.stored_path)
+        except OSError:
+            pass
+    db.session.delete(doc)
+    db.session.commit()
+    return jsonify({'message': 'Document removed.'}), 200
 
 
 @employees_bp.route('/export/csv', methods=['GET'])

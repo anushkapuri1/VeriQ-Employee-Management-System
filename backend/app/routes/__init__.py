@@ -13,6 +13,11 @@ from app.routes.company import company_bp
 from app.routes.settings import settings_bp
 from app.routes.super_admin import super_admin_bp
 from app.routes.approvals import approvals_bp
+from app.routes.industry import industry_bp
+from app.routes.roles import roles_bp
+from app.routes.teams_skills import teams_skills_bp
+from app.routes.attendance import attendance_bp
+
 
 def register_blueprints(app):
     app.register_blueprint(auth_bp)
@@ -30,3 +35,7 @@ def register_blueprints(app):
     app.register_blueprint(settings_bp)
     app.register_blueprint(super_admin_bp)
     app.register_blueprint(approvals_bp)
+    app.register_blueprint(industry_bp)
+    app.register_blueprint(roles_bp)
+    app.register_blueprint(teams_skills_bp)
+    app.register_blueprint(attendance_bp)

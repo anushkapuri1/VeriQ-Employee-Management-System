@@ -11,9 +11,23 @@ class Company(db.Model):
     registration_number = db.Column(db.String(100), unique=True, nullable=True, index=True)
     tax_id = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(50), nullable=False, default=CompanyStatus.PENDING_REVIEW.value, index=True)
-    industry = db.Column(db.String(100), nullable=True)
-    country = db.Column(db.String(10), nullable=False, default="US")
+
+    # Industry & Organization Profile
+    industry = db.Column(db.String(100), nullable=True, index=True)
+    company_size = db.Column(db.String(50), nullable=True)
+    country = db.Column(db.String(50), nullable=False, default="India")
+    state = db.Column(db.String(100), nullable=True)
+    city = db.Column(db.String(100), nullable=True)
     address = db.Column(db.Text, nullable=True)
+    official_email = db.Column(db.String(255), nullable=True)
+    contact_number = db.Column(db.String(50), nullable=True)
+    owner_name = db.Column(db.String(150), nullable=True)
+    owner_email = db.Column(db.String(255), nullable=True)
+    description = db.Column(db.Text, nullable=True)
+    logo_url = db.Column(db.Text, nullable=True)
+    website = db.Column(db.String(255), nullable=True)
+    email_verified_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     reviewed_at = db.Column(db.DateTime(timezone=True), nullable=True)
     reviewed_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
     review_notes = db.Column(db.Text, nullable=True)
@@ -32,18 +46,33 @@ class Company(db.Model):
     enrollment_history = db.relationship('CompanyEnrollmentHistory', backref='enrolled_company', lazy='dynamic', cascade='all, delete-orphan')
     approval_requests = db.relationship('ApprovalRequest', backref='company', lazy='dynamic', cascade='all, delete-orphan')
     approval_policies = db.relationship('ApprovalPolicy', backref='company', lazy='dynamic', cascade='all, delete-orphan')
+    industry_config = db.relationship('CompanyIndustryConfig', backref='company', uselist=False, cascade='all, delete-orphan')
+    settings_record = db.relationship('CompanySettingsRecord', backref='company', uselist=False, cascade='all, delete-orphan')
+    locations = db.relationship('CompanyLocation', backref='company', lazy='dynamic', cascade='all, delete-orphan')
 
     def to_dict(self):
         return {
             'id': self.id,
             'name': self.name,
+            'normalized_name': (self.name or '').lower().replace(' ', '-'),
             'legal_name': self.legal_name,
-            'registration_number': self.registration_number,
+            'registration_number': self.registration_number or f"VRQ-REG-{self.id:04d}",
             'tax_id': self.tax_id,
             'status': self.status,
-            'industry': self.industry,
+            'industry': self.industry or 'it_software',
+            'company_size': self.company_size,
             'country': self.country,
+            'state': self.state,
+            'city': self.city,
             'address': self.address,
+            'official_email': self.official_email,
+            'contact_number': self.contact_number,
+            'owner_name': self.owner_name,
+            'owner_email': self.owner_email,
+            'description': self.description,
+            'logo_url': self.logo_url,
+            'website': self.website,
+            'email_verified_at': self.email_verified_at.isoformat() if self.email_verified_at else None,
             'reviewed_at': self.reviewed_at.isoformat() if self.reviewed_at else None,
             'reviewed_by_id': self.reviewed_by_id,
             'review_notes': self.review_notes,
@@ -62,8 +91,11 @@ class CompanyMembership(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
     company_id = db.Column(db.Integer, db.ForeignKey('companies.id', ondelete='CASCADE'), nullable=False, index=True)
     role = db.Column(db.String(50), nullable=False, default=UserRole.EMPLOYEE.value, index=True)
+    custom_role_id = db.Column(db.Integer, db.ForeignKey('roles.id', ondelete='SET NULL'), nullable=True, index=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    custom_role = db.relationship('Role', foreign_keys=[custom_role_id])
 
     def to_dict(self):
         return {
@@ -71,6 +103,8 @@ class CompanyMembership(db.Model):
             'user_id': self.user_id,
             'company_id': self.company_id,
             'role': self.role,
+            'custom_role_id': self.custom_role_id,
+            'custom_role_name': self.custom_role.name if self.custom_role else None,
             'is_active': self.is_active,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
