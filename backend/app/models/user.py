@@ -17,6 +17,10 @@ class User(UserMixin, db.Model):
     is_email_verified = db.Column(db.Boolean, default=False, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     role = db.Column(db.String(50), nullable=False, default=UserRole.EMPLOYEE.value, index=True)
+    registration_status = db.Column(db.String(50), nullable=False, default='active', index=True)
+    selected_role_label = db.Column(db.String(120), nullable=True)
+    user_designation = db.Column(db.String(150), nullable=True)
+    terms_accepted_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -81,6 +85,10 @@ class User(UserMixin, db.Model):
             'is_email_verified': self.is_email_verified,
             'is_active': self.is_active,
             'role': self.role,
+            'registration_status': self.registration_status,
+            'selected_role_label': self.selected_role_label,
+            'user_designation': self.user_designation,
+            'terms_accepted_at': self.terms_accepted_at.isoformat() if self.terms_accepted_at else None,
             'custom_role_id': membership.custom_role_id if membership else None,
             'custom_role_name': membership.custom_role.name if (membership and membership.custom_role) else None,
             'permissions': self.get_permissions(),

@@ -11,6 +11,7 @@ export default function RolesPermissions() {
   const [roles, setRoles] = useState([]);
   const [permissions, setPermissions] = useState([]);
   const [users, setUsers] = useState([]);
+  const [assignmentRequests, setAssignmentRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [roleModal, setRoleModal] = useState(false);
@@ -22,14 +23,16 @@ export default function RolesPermissions() {
   const loadAll = async () => {
     try {
       setLoading(true);
-      const [rRes, pRes, uRes] = await Promise.all([
+      const [rRes, pRes, uRes, reqRes] = await Promise.all([
         rolesAPI.getRoles(),
         rolesAPI.getPermissions(),
         authAPI.getCompanyUsers(),
+        rolesAPI.getAssignmentRequests({ status: 'pending' }).catch(() => ({ data: { requests: [] } })),
       ]);
       setRoles(rRes.data.roles || []);
       setPermissions(pRes.data.permissions || []);
       setUsers(uRes.data.users || []);
+      setAssignmentRequests(reqRes.data?.requests || []);
     } catch (err) {
       toast.error(err.formattedMessage || 'Failed to load RBAC configuration');
     } finally {
@@ -91,6 +94,20 @@ export default function RolesPermissions() {
     }
   };
 
+  const handleDecideRequest = async (reqObj, decision, customRoleId = null) => {
+    try {
+      await rolesAPI.decideAssignmentRequest(reqObj.id, {
+        decision,
+        assigned_system_role: reqObj.proposed_system_role || 'CUSTOM',
+        assigned_custom_role_id: customRoleId || undefined,
+      });
+      toast.success(`Role request ${decision}d.`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Decision failed');
+    }
+  };
+
   if (loading) return <LoadingState message="Loading Roles & Granular Permissions..." />;
 
   return (
@@ -132,6 +149,44 @@ export default function RolesPermissions() {
           </Card>
         ))}
       </div>
+
+      {/* Pending Custom Role / Designation Review Queue */}
+      {assignmentRequests.length > 0 && (
+        <Card title={`Pending Role & Custom Designation Requests (${assignmentRequests.length})`} className="p-5 border-amber-500/40 bg-amber-50/40 dark:bg-amber-950/10">
+          <div className="space-y-3 mt-2">
+            {assignmentRequests.map((req) => (
+              <div key={req.id} className="p-3.5 rounded-xl bg-white dark:bg-charcoal-900 border border-canvas-border dark:border-charcoal-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-bold text-charcoal-900 dark:text-ivory">
+                    {req.user_name} <span className="font-mono text-muted">({req.user_email})</span>
+                  </div>
+                  <div className="text-muted mt-0.5">
+                    Selected: <strong className="text-[#356AE6]">{req.requested_role_label}</strong> • Designation: <strong>{req.requested_designation}</strong> • Current Role: <code className="font-mono">{req.current_system_role}</code>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) handleDecideRequest(req, 'approve', Number(e.target.value));
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-canvas-border dark:border-charcoal-700 bg-white dark:bg-charcoal-800 text-xs"
+                  >
+                    <option value="">Map to Custom Role &amp; Approve...</option>
+                    {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </select>
+                  <Button size="xs" variant="primary" onClick={() => handleDecideRequest(req, 'approve')}>
+                    Approve ({req.proposed_system_role})
+                  </Button>
+                  <Button size="xs" variant="outline" onClick={() => handleDecideRequest(req, 'reject')}>
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Users Role Assignment Table */}
       <Card title="Company User Role & Custom Scope Assignment" className="p-5 overflow-x-auto">

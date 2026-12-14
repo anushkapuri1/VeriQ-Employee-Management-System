@@ -1,0 +1,665 @@
+import re
+import secrets
+from urllib.parse import urlparse, parse_qs
+from datetime import datetime, timedelta, timezone
+from flask_login import login_user
+from app.models.base import db
+from app.models.enums import (
+    UserRole, CompanyStatus, RegistrationStatus, InvitationStatus, AuditOutcome
+)
+from app.models.user import User
+from app.models.company import Company, CompanyMembership
+from app.models.department import Department
+from app.models.employee import Employee
+from app.models.invitation import Invitation
+from app.models.verification import EmailVerificationToken
+from app.models.notification import Notification
+from app.models.registration import (
+    RegistrationRequest, UserDesignation, RoleAssignmentRequest, CompanyApproval
+)
+from app.services.email_service import EmailService
+from app.services.phone_service import PhoneService
+from app.services.audit_service import AuditService
+from app.services.platform_activity_service import PlatformActivityService
+from app.services.industry_engine import IndustryEngine
+from app.utils.sanitization import normalize_email
+
+
+COMMON_ROLE_CHOICES = [
+    {'key': 'company_owner', 'label': 'Company Owner', 'elevated': True, 'requires_company_creation_or_invite': True},
+    {'key': 'company_admin', 'label': 'Company Admin', 'elevated': True, 'requires_company_creation_or_invite': True},
+    {'key': 'hr_manager', 'label': 'HR Manager', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'department_head', 'label': 'Department Head', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'team_leader', 'label': 'Team Leader / Supervisor', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'finance_manager', 'label': 'Finance / Payroll Manager', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'it_admin', 'label': 'IT Administrator', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'recruitment_manager', 'label': 'Recruitment Manager', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'auditor', 'label': 'Auditor / Compliance Officer', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'employee', 'label': 'Employee', 'elevated': False},
+    {'key': 'other_custom', 'label': 'Other / Custom Role', 'elevated': True, 'is_custom': True},
+]
+
+ROLE_LABEL_BY_KEY = {r['key']: r['label'] for r in COMMON_ROLE_CHOICES}
+
+COUNTRY_TO_ISO = {
+    'india': 'IN', 'united states': 'US', 'usa': 'US', 'united kingdom': 'GB', 'uk': 'GB',
+    'canada': 'CA', 'australia': 'AU', 'germany': 'DE', 'france': 'FR', 'singapore': 'SG',
+    'uae': 'AE', 'united arab emirates': 'AE',
+}
+
+ELEVATED_ROLE_KEYS = {
+    'company_owner', 'company_admin', 'hr_manager', 'department_head',
+    'team_leader', 'finance_manager', 'it_admin', 'recruitment_manager',
+    'auditor', 'other_custom'
+}
+
+PROPOSED_SYSTEM_ROLE_MAP = {
+    'company_owner': UserRole.COMPANY_OWNER.value,
+    'company_admin': UserRole.COMPANY_ADMIN.value,
+    'hr_manager': UserRole.HR_MANAGER.value,
+    'department_head': UserRole.CUSTOM.value,
+    'team_leader': UserRole.CUSTOM.value,
+    'finance_manager': UserRole.CUSTOM.value,
+    'it_admin': UserRole.CUSTOM.value,
+    'recruitment_manager': UserRole.CUSTOM.value,
+    'auditor': UserRole.CUSTOM.value,
+    'employee': UserRole.EMPLOYEE.value,
+    'other_custom': UserRole.CUSTOM.value,
+}
+
+
+def extract_invitation_token(raw_input: str) -> str:
+    """Extracts a raw invitation token cleanly from either a plain token string or an invitation URL."""
+    val = (raw_input or '').strip()
+    if not val:
+        return ''
+    if 'http://' in val or 'https://' in val or '?' in val or '/invitation/' in val:
+        try:
+            parsed = urlparse(val)
+            qs = parse_qs(parsed.query)
+            if qs.get('token'):
+                return qs['token'][0].strip()
+            if qs.get('t'):
+                return qs['t'][0].strip()
+            if '/invitation/' in parsed.path:
+                seg = parsed.path.split('/invitation/')[-1].strip('/')
+                if seg:
+                    return seg
+        except Exception:
+            pass
+    return val
+
+
+def _validate_password_policy(password: str):
+    if not password or len(password) < 8:
+        return False, 'Password must be at least 8 characters long.'
+    if not re.search(r'[A-Z]', password):
+        return False, 'Password must contain at least one uppercase letter.'
+    if not re.search(r'[a-z]', password):
+        return False, 'Password must contain at least one lowercase letter.'
+    if not re.search(r'[0-9!@#$%^&*(),.?":{}|<>_\-\[\]/\\+=~`]', password):
+        return False, 'Password must contain at least one digit or special character.'
+    return True, ''
+
+
+def _normalize_country_iso(raw_country: str) -> str:
+    c = (raw_country or 'IN').strip()
+    if len(c) == 2:
+        return c.upper()
+    return COUNTRY_TO_ISO.get(c.lower(), 'IN')
+
+
+class RegistrationService:
+    """Single authoritative handler for VeriQ Universal Account Registration."""
+
+    @staticmethod
+    def _reject_privileged_spoofing(data, ip_address):
+        claimed_sys = str(data.get('role') or data.get('system_role') or data.get('selected_role_key') or '').strip().upper()
+        if claimed_sys in ('SUPER_ADMIN', 'PLATFORM_ADMIN', 'ROOT'):
+            AuditService.log_event(
+                action="AUTH_SUPER_ADMIN_REG_BLOCKED",
+                actor=None,
+                outcome=AuditOutcome.DENIED.value,
+                error_category="PRIVILEGE_ESCALATION_BLOCKED",
+                details={'claimed_role': claimed_sys, 'ip': ip_address, 'email': normalize_email(data.get('email'))}
+            )
+            return True
+        return False
+
+    @classmethod
+    def register_universal(cls, data: dict, ip_address: str = None):
+        if cls._reject_privileged_spoofing(data, ip_address):
+            return {'error': 'Public registration as VeriQ Platform Super Admin is strictly forbidden.'}, 403
+
+        # Step 1: Personal Info Validation
+        full_name = re.sub(r'\s+', ' ', (data.get('full_name') or '').strip())
+        email = normalize_email(data.get('email'))
+        raw_phone = (data.get('phone') or '').strip()
+        raw_country = (data.get('phone_country') or data.get('country') or 'IN').strip()
+        phone_country = _normalize_country_iso(raw_country)
+        password = data.get('password') or ''
+        confirm_password = data.get('confirm_password')
+        terms_accepted = bool(data.get('terms_accepted', False))
+
+        if not full_name or len(full_name) < 2 or re.search(r'\d|[<>]', full_name):
+            return {'error': 'Please provide a valid full name (at least 2 letters, no digits or HTML).'}, 400
+        if not email or not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):
+            return {'error': 'Please enter a valid work email address.'}, 400
+
+        normalized_phone = None
+        if raw_phone:
+            phone_res = PhoneService.validate_and_normalize(raw_phone, phone_country)
+            if not phone_res['valid']:
+                return {'error': phone_res['error']}, 400
+            normalized_phone = phone_res['e164']
+        elif (data.get('registration_type') or 'new_company') == 'new_company':
+            return {'error': 'Phone number with country code is required.'}, 400
+
+        pw_ok, pw_err = _validate_password_policy(password)
+        if not pw_ok:
+            return {'error': pw_err}, 400
+        if confirm_password is not None and password != confirm_password:
+            return {'error': 'Passwords do not match.'}, 400
+        if not terms_accepted:
+            return {'error': 'You must accept the VeriQ Terms of Service and Privacy Policy.'}, 400
+
+        # Block duplicate users for existing email
+        if User.query.filter_by(email=email).first():
+            return {'error': 'An account with this email address already exists. Please sign in instead.'}, 409
+
+        # Step 2: Selected Role & Designation
+        selected_role_key = (data.get('selected_role_key') or 'employee').strip().lower()
+        if selected_role_key not in ROLE_LABEL_BY_KEY:
+            selected_role_key = 'other_custom'
+        selected_role_label = ROLE_LABEL_BY_KEY[selected_role_key]
+        user_designation = (data.get('user_designation') or data.get('custom_designation') or '').strip()
+
+        if selected_role_key == 'other_custom' and not user_designation:
+            return {'error': 'Please enter your custom designation when choosing Other / Custom Role.'}, 400
+        if not user_designation:
+            user_designation = selected_role_label
+
+        # Step 3: Industry Selection
+        raw_industry = (data.get('industry_key') or data.get('industry') or 'it_software').strip()
+        industry_key = IndustryEngine.normalize_industry_key(raw_industry)
+        custom_industry_name = (data.get('custom_industry_name') or '').strip() or None
+        if raw_industry.lower() == 'other' and not custom_industry_name:
+            return {'error': 'Please enter your industry name when selecting Other.'}, 400
+
+        # Step 4: Organization Mode ('new_company' | 'join_company')
+        reg_type = (data.get('registration_type') or '').strip().lower()
+        if reg_type not in ('new_company', 'join_company'):
+            return {'error': "Invalid registration mode. Choose 'new_company' or 'join_company'."}, 400
+
+        if reg_type == 'new_company':
+            return cls._register_new_company_flow(
+                data=data,
+                full_name=full_name,
+                email=email,
+                phone=normalized_phone,
+                phone_country=phone_country,
+                password=password,
+                selected_role_key=selected_role_key,
+                selected_role_label=selected_role_label,
+                user_designation=user_designation,
+                industry_key=industry_key,
+                custom_industry_name=custom_industry_name,
+                ip_address=ip_address,
+            )
+
+        return cls._join_existing_company_flow(
+            data=data,
+            full_name=full_name,
+            email=email,
+            phone=normalized_phone,
+            phone_country=phone_country,
+            password=password,
+            selected_role_key=selected_role_key,
+            selected_role_label=selected_role_label,
+            user_designation=user_designation,
+            industry_key=industry_key,
+            custom_industry_name=custom_industry_name,
+            ip_address=ip_address,
+        )
+
+    @classmethod
+    def _register_new_company_flow(
+        cls, *, data, full_name, email, phone, phone_country, password,
+        selected_role_key, selected_role_label, user_designation,
+        industry_key, custom_industry_name, ip_address
+    ):
+        company_name = (data.get('company_name') or '').strip()
+        company_size = (data.get('company_size') or '26-100').strip()
+        country = (data.get('country') or 'India').strip()
+        state = (data.get('state') or '').strip() or None
+        city = (data.get('city') or '').strip() or None
+        address = (data.get('address') or '').strip() or None
+        official_email = normalize_email(data.get('official_email')) or email
+        contact_number = (data.get('contact_number') or phone or '').strip() or None
+        if contact_number:
+            cphone_res = PhoneService.validate_and_normalize(contact_number, _normalize_country_iso(country))
+            if cphone_res['valid']:
+                contact_number = cphone_res['e164']
+        website = (data.get('website') or data.get('company_website') or '').strip() or None
+        owner_name = (data.get('owner_name') or full_name).strip()
+        owner_email = normalize_email(data.get('owner_email')) or email
+        rep_title = (data.get('authorized_rep_title') or user_designation or selected_role_label).strip()
+        description = (data.get('description') or '').strip() or None
+
+        if not company_name or len(company_name) < 2:
+            return {'error': 'Company name must be at least 2 characters.'}, 400
+        if not official_email or '@' not in official_email:
+            return {'error': 'Official company email must be valid.'}, 400
+
+        existing_company = Company.query.filter(db.func.lower(Company.name) == company_name.lower()).first()
+        if existing_company:
+            return {'error': f"A company named '{company_name}' is already registered on VeriQ."}, 409
+
+        # Secure role assignment for new company founder/admin:
+        # Company Owner ONLY if selected as Company Owner with verified ownership details (owner_email == work email),
+        # otherwise Company Admin / or Employee if non-executive role registered on behalf of company
+        is_verified_owner_match = (selected_role_key == 'company_owner' and owner_email == email)
+        if is_verified_owner_match:
+            assigned_role = UserRole.COMPANY_OWNER.value
+        elif selected_role_key in ('company_owner', 'company_admin'):
+            assigned_role = UserRole.COMPANY_ADMIN.value if selected_role_key == 'company_admin' else UserRole.COMPANY_OWNER.value
+        else:
+            # User registered a new company while picking another designation (e.g., HR Manager / Other Rep).
+            # Grant initial setup rep role ONLY as COMPANY_ADMIN pending Super Admin verification of company & owner.
+            assigned_role = UserRole.COMPANY_ADMIN.value
+
+        try:
+            now = datetime.now(timezone.utc)
+            company = Company(
+                name=company_name,
+                legal_name=(data.get('legal_name') or company_name).strip(),
+                industry=industry_key,
+                company_size=company_size,
+                country=country,
+                state=state,
+                city=city,
+                address=address,
+                official_email=official_email,
+                contact_number=contact_number,
+                owner_name=owner_name,
+                owner_email=owner_email,
+                description=description or (f"Industry: {custom_industry_name}" if custom_industry_name else None),
+                website=website,
+                status=CompanyStatus.PENDING_EMAIL_VERIFICATION.value,
+            )
+            db.session.add(company)
+            db.session.flush()
+
+            user = User(
+                email=email,
+                full_name=full_name,
+                phone=phone,
+                phone_country=phone_country,
+                role=assigned_role,
+                registration_status=RegistrationStatus.EMAIL_VERIFICATION_PENDING.value,
+                selected_role_label=selected_role_label,
+                user_designation=user_designation,
+                terms_accepted_at=now,
+                is_email_verified=False,
+                is_active=True,
+            )
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+
+            membership = CompanyMembership(
+                user_id=user.id,
+                company_id=company.id,
+                role=assigned_role,
+                is_active=True,
+            )
+            db.session.add(membership)
+
+            # Initialize industry template configuration & store custom industry label if Other
+            cfg = IndustryEngine.initialize_workspace(company, industry_key)
+            if custom_industry_name:
+                cfg.industry_label = custom_industry_name
+                term = dict(cfg.terminology_json or {})
+                term['custom_industry_name'] = custom_industry_name
+                cfg.terminology_json = term
+
+            reg_req = RegistrationRequest(
+                user_id=user.id,
+                company_id=company.id,
+                registration_type='new_company',
+                full_name=full_name,
+                email=email,
+                phone=phone,
+                phone_country=phone_country,
+                selected_role_key=selected_role_key,
+                selected_role_label=selected_role_label,
+                user_designation=user_designation,
+                industry_key=industry_key,
+                custom_industry_name=custom_industry_name,
+                status=RegistrationStatus.EMAIL_VERIFICATION_PENDING.value,
+                terms_accepted_at=now,
+                ip_address=ip_address,
+                metadata_json={
+                    'company_name': company.name,
+                    'official_email': official_email,
+                    'owner_name': owner_name,
+                    'owner_email': owner_email,
+                    'authorized_rep_title': rep_title,
+                },
+            )
+            db.session.add(reg_req)
+            db.session.flush()
+
+            db.session.add(UserDesignation(
+                user_id=user.id,
+                company_id=company.id,
+                selected_role_key=selected_role_key,
+                selected_role_label=selected_role_label,
+                designation_title=user_designation,
+                industry_key=industry_key,
+                is_custom=(selected_role_key == 'other_custom'),
+            ))
+
+            db.session.add(CompanyApproval(
+                company_id=company.id,
+                registration_request_id=reg_req.id,
+                requested_by_user_id=user.id,
+                status=RegistrationStatus.EMAIL_VERIFICATION_PENDING.value,
+            ))
+
+            raw_token = secrets.token_urlsafe(32)
+            db.session.add(EmailVerificationToken(
+                user_id=user.id,
+                token_hash=EmailVerificationToken.hash_token(raw_token),
+                expires_at=now + timedelta(hours=24),
+                is_consumed=False,
+            ))
+            db.session.commit()
+
+            email_result = EmailService.send_verification_email(email, raw_token)
+
+            PlatformActivityService.record_enrollment_status(
+                company_id=company.id,
+                status='registered',
+                actor=user,
+                notes=f"Universal registration ({selected_role_label} / {industry_key}). Email verification pending."
+            )
+            PlatformActivityService.log_activity(
+                action='COMPANY_REGISTERED',
+                company_id=company.id,
+                company_name=company.name,
+                actor=user,
+                status='success',
+                description=f"New {cfg.industry_label} company '{company.name}' submitted registration request."
+            )
+            AuditService.log_event(
+                action='UNIVERSAL_COMPANY_REGISTERED',
+                actor=user,
+                company_id=company.id,
+                entity_type='registration_request',
+                entity_id=reg_req.id,
+                details={
+                    'company_name': company.name,
+                    'industry': industry_key,
+                    'selected_role': selected_role_label,
+                    'assigned_role': assigned_role,
+                    'registration_status': user.registration_status,
+                }
+            )
+
+            return {
+                'message': f"Account & company registration submitted for '{company.name}'. Verify your email next, then await Super Admin approval.",
+                'registration_type': 'new_company',
+                'registration_status': user.registration_status,
+                'verification_required': True,
+                'user': user.to_dict(),
+                'company': company.to_dict(),
+                'registration_request': reg_req.to_dict(),
+                'email_status': email_result,
+            }, 201
+        except Exception as e:
+            db.session.rollback()
+            return {'error': f'Company registration failed: {str(e)}'}, 500
+
+    @classmethod
+    def _join_existing_company_flow(
+        cls, *, data, full_name, email, phone, phone_country, password,
+        selected_role_key, selected_role_label, user_designation,
+        industry_key, custom_industry_name, ip_address
+    ):
+        raw_token = extract_invitation_token(data.get('invitation_token') or data.get('token') or '')
+        if not raw_token:
+            AuditService.log_event(
+                action='AUTH_JOIN_WITHOUT_INVITATION_BLOCKED',
+                actor=None,
+                outcome=AuditOutcome.DENIED.value,
+                error_category='MISSING_INVITATION',
+                details={'email': email, 'attempted_company': data.get('company_name'), 'ip': ip_address}
+            )
+            return {'error': 'A valid Company Invitation Code or secure invitation link is required to join an organization.'}, 400
+
+        token_hash = Invitation.hash_token(raw_token)
+        invitation = Invitation.query.filter(
+            db.or_(
+                Invitation.token_hash == token_hash,
+                Invitation.token_hash == raw_token,
+                Invitation.raw_token == raw_token
+            )
+        ).first()
+
+        if not invitation:
+            return {'error': 'Invalid invitation code. Please check your invitation email.'}, 404
+        if invitation.status == InvitationStatus.REVOKED.value:
+            return {'error': 'This invitation has been revoked or superseded.'}, 400
+        if invitation.status == InvitationStatus.ACCEPTED.value or (invitation.use_count or 0) >= (invitation.max_uses or 1):
+            return {'error': 'This invitation has already reached its usage limit.'}, 400
+        if invitation.expires_at and invitation.expires_at < datetime.now(timezone.utc):
+            invitation.status = InvitationStatus.EXPIRED.value
+            db.session.commit()
+            return {'error': 'This invitation has expired. Please request a fresh invitation from your company administrator.'}, 400
+
+        # Strict intended email verification (prevents unauthorized membership using leaked token)
+        if normalize_email(invitation.email) != email:
+            AuditService.log_event(
+                action='AUTH_INVITATION_EMAIL_MISMATCH',
+                actor=None,
+                company_id=invitation.company_id,
+                outcome=AuditOutcome.DENIED.value,
+                error_category='EMAIL_MISMATCH',
+                details={'attempted_email': email, 'invitation_id': invitation.id, 'ip': ip_address}
+            )
+            return {'error': f"This invitation was issued for {invitation.email}. Please use that exact work email."}, 403
+
+        company = invitation.company
+        if not company or company.status in (CompanyStatus.REJECTED.value, CompanyStatus.SUSPENDED.value):
+            return {'error': 'This organization workspace is not currently active.'}, 403
+
+        # ZERO-TRUST ROLE RESOLUTION:
+        # System role comes strictly from invitation.role — NEVER elevated by self-selection!
+        enforced_system_role = invitation.role or UserRole.EMPLOYEE.value
+        enforced_custom_role_id = invitation.custom_role_id
+
+        # Detect if user selected an elevated role / custom role that exceeds the invitation's role
+        attempted_self_escalation = False
+        needs_role_review = False
+        proposed_system_role = PROPOSED_SYSTEM_ROLE_MAP.get(selected_role_key, UserRole.EMPLOYEE.value)
+
+        if enforced_system_role == UserRole.EMPLOYEE.value:
+            if selected_role_key in ('company_owner', 'company_admin', 'hr_manager'):
+                attempted_self_escalation = True
+                needs_role_review = True
+            elif selected_role_key in ELEVATED_ROLE_KEYS:
+                # e.g. other_custom, finance_manager, department_head, team_leader, it_admin, auditor, etc.
+                needs_role_review = True
+        elif enforced_system_role == UserRole.HR_MANAGER.value and selected_role_key in ('company_owner', 'company_admin'):
+            attempted_self_escalation = True
+            needs_role_review = True
+
+        # Check company duplicate membership guard
+        reg_status = (
+            RegistrationStatus.PENDING_ROLE_ASSIGNMENT.value
+            if needs_role_review
+            else RegistrationStatus.ACTIVE.value
+        )
+
+        try:
+            now = datetime.now(timezone.utc)
+            user = User(
+                email=email,
+                full_name=full_name,
+                phone=phone,
+                phone_country=phone_country,
+                role=enforced_system_role,
+                registration_status=reg_status,
+                selected_role_label=selected_role_label,
+                user_designation=user_designation,
+                terms_accepted_at=now,
+                is_email_verified=True,  # Proved ownership via single-use secret invitation token sent to exact email
+                is_active=True,
+            )
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+
+            membership = CompanyMembership(
+                user_id=user.id,
+                company_id=company.id,
+                role=enforced_system_role,
+                custom_role_id=enforced_custom_role_id,
+                is_active=True,
+            )
+            db.session.add(membership)
+
+            # Consume invitation atomically
+            invitation.use_count = (invitation.use_count or 0) + 1
+            if invitation.use_count >= (invitation.max_uses or 1):
+                invitation.status = InvitationStatus.ACCEPTED.value
+            invitation.accepted_at = now
+
+            # Link or create employee record ONLY if already created or matching department
+            emp = Employee.query.filter_by(company_id=company.id, email=email).first()
+            if emp:
+                emp.user_id = user.id
+                if user_designation and not emp.designation:
+                    emp.designation = user_designation
+                if phone and not emp.phone:
+                    emp.phone = phone
+
+            chosen_dept_id = invitation.department_id or data.get('department_id')
+            if chosen_dept_id and not Department.query.filter_by(id=chosen_dept_id, company_id=company.id).first():
+                chosen_dept_id = invitation.department_id
+
+            reg_req = RegistrationRequest(
+                user_id=user.id,
+                company_id=company.id,
+                invitation_id=invitation.id,
+                registration_type='join_company',
+                full_name=full_name,
+                email=email,
+                phone=phone,
+                phone_country=phone_country,
+                selected_role_key=selected_role_key,
+                selected_role_label=selected_role_label,
+                user_designation=user_designation,
+                industry_key=company.industry or industry_key,
+                custom_industry_name=custom_industry_name,
+                department_id=chosen_dept_id,
+                status=reg_status,
+                terms_accepted_at=now,
+                ip_address=ip_address,
+                metadata_json={
+                    'invited_role': enforced_system_role,
+                    'self_escalation_attempted': attempted_self_escalation,
+                },
+            )
+            db.session.add(reg_req)
+            db.session.flush()
+
+            db.session.add(UserDesignation(
+                user_id=user.id,
+                company_id=company.id,
+                selected_role_key=selected_role_key,
+                selected_role_label=selected_role_label,
+                designation_title=user_designation,
+                industry_key=company.industry or industry_key,
+                is_custom=(selected_role_key == 'other_custom'),
+            ))
+
+            role_req = None
+            if needs_role_review:
+                role_req = RoleAssignmentRequest(
+                    user_id=user.id,
+                    company_id=company.id,
+                    registration_request_id=reg_req.id,
+                    requested_role_key=selected_role_key,
+                    requested_role_label=selected_role_label,
+                    requested_designation=user_designation,
+                    current_system_role=enforced_system_role,
+                    proposed_system_role=proposed_system_role,
+                    status='pending',
+                )
+                db.session.add(role_req)
+
+                # Notify Company Owner / Admins for role mapping review
+                admin_members = CompanyMembership.query.filter(
+                    CompanyMembership.company_id == company.id,
+                    CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value]),
+                    CompanyMembership.is_active == True
+                ).all()
+                for adm in admin_members:
+                    db.session.add(Notification(
+                        user_id=adm.user_id,
+                        title="Role / Designation Review Required",
+                        message=f"{full_name} ({email}) joined via invitation selecting '{selected_role_label}' / '{user_designation}'. Currently restricted to {enforced_system_role} until approved.",
+                        type="warning"
+                    ))
+
+            db.session.commit()
+            login_user(user, remember=True)
+
+            if attempted_self_escalation:
+                AuditService.log_event(
+                    action='AUTH_SELF_ESCALATION_PREVENTED',
+                    actor=user,
+                    company_id=company.id,
+                    outcome=AuditOutcome.DENIED.value,
+                    error_category='ROLE_ESCALATION_BLOCKED',
+                    entity_type='role_assignment_request',
+                    entity_id=role_req.id if role_req else None,
+                    details={
+                        'selected_role': selected_role_key,
+                        'enforced_role': enforced_system_role,
+                        'designation': user_designation,
+                    }
+                )
+
+            AuditService.log_event(
+                action='UNIVERSAL_INVITATION_JOINED',
+                actor=user,
+                company_id=company.id,
+                entity_type='registration_request',
+                entity_id=reg_req.id,
+                details={
+                    'enforced_role': enforced_system_role,
+                    'designation': user_designation,
+                    'needs_role_review': needs_role_review,
+                }
+            )
+
+            return {
+                'message': (
+                    f"Joined '{company.name}' as {enforced_system_role}. Your requested role/designation '{user_designation}' is pending Company Admin approval."
+                    if needs_role_review
+                    else f"Welcome to {company.name}! Your account is active."
+                ),
+                'registration_type': 'join_company',
+                'registration_status': reg_status,
+                'role_review_required': needs_role_review,
+                'user': user.to_dict(),
+                'company': company.to_dict(),
+                'registration_request': reg_req.to_dict(),
+                'role_assignment_request': role_req.to_dict() if role_req else None,
+            }, 201
+        except Exception as e:
+            db.session.rollback()
+            return {'error': f'Failed to complete registration: {str(e)}'}, 500

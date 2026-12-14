@@ -139,10 +139,10 @@ export default function VeriqDashboard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-heading font-black text-2xl sm:text-3xl text-brand-text dark:text-brandDark-text tracking-tight">
-            Analytics
+            {industryConfig?.industry_label ? `${industryConfig.industry_label} Workspace` : 'Analytics'}
           </h1>
           <p className="text-xs sm:text-sm text-brand-text-secondary dark:text-brandDark-text-secondary mt-1 font-medium">
-            {currentDateStr} · Real-time workforce metrics and data quality controls
+            {currentDateStr} · {user?.company_name || 'Company Workspace'} · Real-time workforce metrics and data quality controls
           </p>
         </div>
 
@@ -182,8 +182,41 @@ export default function VeriqDashboard({
         </div>
       </div>
 
+      {/* ── REGISTRATION / WORKSPACE ACTIVATION STATUS BANNER ──── */}
+      {(['pending_email_verification', 'pending_review', 'verified'].includes(user?.company_status) || user?.registration_status === 'pending_role_assignment') && (
+        <div className="p-4 rounded-2xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#356AE6]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-[#356AE6] dark:text-[#7AA2FF] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-heading font-bold text-sm text-[#172554] dark:text-white">
+                {user?.company_status === 'pending_email_verification'
+                  ? 'Email Verification Pending'
+                  : ['pending_review', 'verified'].includes(user?.company_status)
+                  ? 'Company Approval Pending (Super Admin Review)'
+                  : 'Pending Role Assignment'}
+              </div>
+              <p className="text-[#475569] dark:text-slate-300 mt-0.5">
+                {user?.company_status === 'pending_email_verification'
+                  ? 'Please verify your official email address before submitting your workspace for VeriQ Super Admin approval.'
+                  : ['pending_review', 'verified'].includes(user?.company_status)
+                  ? 'Your company registration is currently under VeriQ Super Admin review.'
+                  : `Your selected designation '${user?.user_designation}' is awaiting Company Admin role mapping approval.`}
+              </p>
+            </div>
+          </div>
+          {user?.company_status === 'pending_email_verification' && (
+            <button
+              onClick={() => navigate('/verify-email')}
+              className="px-4 py-2 rounded-xl bg-[#356AE6] text-white font-bold shrink-0"
+            >
+              Verify Email
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ── ROLE-AWARE APPROVAL NOTIFICATION BANNERS ────────────── */}
-      {user?.role === 'COMPANY_ADMIN' && approvalStats?.pending > 0 && (
+      {(user?.role === 'COMPANY_ADMIN' || user?.role === 'COMPANY_OWNER') && approvalStats?.pending > 0 && (
         <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs animate-fade-in">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">

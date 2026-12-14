@@ -5,11 +5,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import AppLayout from './layouts/AppLayout';
 import Login from './pages/Login';
-import RegisterSelection from './pages/RegisterSelection';
-import RegisterCompany from './pages/RegisterCompany';
-import RegisterHR from './pages/RegisterHR';
-import RegisterEmployee from './pages/RegisterEmployee';
-import RegisterAnalyst from './pages/RegisterAnalyst';
+import RegisterUniversal from './pages/RegisterUniversal';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Dashboard from './pages/Dashboard';
@@ -28,7 +24,6 @@ import CorrectionRequests from './pages/employee/CorrectionRequests';
 import CorrectionRequestsReview from './pages/hr/CorrectionRequestsReview';
 import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard';
 import UserManagement from './pages/admin/UserManagement';
-import AcceptInvitation from './pages/AcceptInvitation';
 import VerifyEmail from './pages/VerifyEmail';
 import Payroll from './pages/Payroll';
 import MyPayslips from './pages/employee/MyPayslips';
@@ -138,44 +133,16 @@ export default function App() {
                 path="/register"
                 element={
                   <PublicRoute>
-                    <RegisterSelection />
+                    <RegisterUniversal />
                   </PublicRoute>
                 }
               />
-              <Route
-                path="/register/company"
-                element={
-                  <PublicRoute>
-                    <RegisterCompany />
-                  </PublicRoute>
-                }
-              />
-              <Route
-                path="/register/hr-manager"
-                element={
-                  <PublicRoute>
-                    <RegisterHR />
-                  </PublicRoute>
-                }
-              />
-              <Route
-                path="/register/employee"
-                element={
-                  <PublicRoute>
-                    <RegisterEmployee />
-                  </PublicRoute>
-                }
-              />
-              <Route
-                path="/register/data-quality-analyst"
-                element={
-                  <PublicRoute>
-                    <RegisterAnalyst />
-                  </PublicRoute>
-                }
-              />
-              <Route path="/invitation/:token" element={<AcceptInvitation />} />
-              <Route path="/accept-invitation" element={<AcceptInvitation />} />
+              <Route path="/register/company" element={<Navigate to="/register" replace />} />
+              <Route path="/register/hr-manager" element={<Navigate to="/register" replace />} />
+              <Route path="/register/employee" element={<Navigate to="/register" replace />} />
+              <Route path="/register/data-quality-analyst" element={<Navigate to="/register" replace />} />
+              <Route path="/invitation/:token" element={<RegisterUniversal initialMode="join_company" />} />
+              <Route path="/accept-invitation" element={<RegisterUniversal initialMode="join_company" />} />
               <Route path="/verify-email" element={<VerifyEmail />} />
 
               {/* Protected Application Routes */}

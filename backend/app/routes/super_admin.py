@@ -8,9 +8,10 @@ from app.models.employee import Employee
 from app.models.user import User
 from app.models.audit import AuditEvent
 from app.models.defect import DataDefect
-from app.models.enums import CompanyStatus, UserRole
+from app.models.enums import CompanyStatus, RegistrationStatus, UserRole
 from app.models.platform_activity import PlatformActivityEvent, CompanyEnrollmentHistory
 from app.models.notification import Notification
+from app.models.registration import CompanyApproval, RegistrationRequest
 from app.services.audit_service import AuditService
 from app.services.platform_activity_service import PlatformActivityService
 from app.services.industry_engine import IndustryEngine
@@ -28,6 +29,8 @@ def platform_stats():
     pending_companies = Company.query.filter(
         or_(
             Company.status == CompanyStatus.PENDING_REVIEW.value,
+            Company.status == CompanyStatus.PENDING_EMAIL_VERIFICATION.value,
+            Company.status == CompanyStatus.VERIFIED.value,
             Company.status == 'pending',
             Company.status == 'pending_approval'
         )
@@ -67,7 +70,10 @@ def platform_stats():
     recent_companies_query = Company.query.order_by(Company.created_at.desc()).limit(5).all()
     recent_companies = []
     for c in recent_companies_query:
-        admin_membership = CompanyMembership.query.filter_by(company_id=c.id, role=UserRole.COMPANY_ADMIN.value).first()
+        admin_membership = CompanyMembership.query.filter(
+            CompanyMembership.company_id == c.id,
+            CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value])
+        ).first()
         admin_user = User.query.get(admin_membership.user_id) if admin_membership else None
         recent_companies.append({
             'id': c.id,
@@ -157,6 +163,8 @@ def list_companies():
             query = query.filter(
                 or_(
                     Company.status == CompanyStatus.PENDING_REVIEW.value,
+                    Company.status == CompanyStatus.PENDING_EMAIL_VERIFICATION.value,
+                    Company.status == CompanyStatus.VERIFIED.value,
                     Company.status == 'pending',
                     Company.status == 'pending_approval'
                 )
@@ -190,7 +198,10 @@ def list_companies():
 
     results = []
     for c in companies:
-        admin_membership = CompanyMembership.query.filter_by(company_id=c.id, role=UserRole.COMPANY_ADMIN.value).first()
+        admin_membership = CompanyMembership.query.filter(
+            CompanyMembership.company_id == c.id,
+            CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value])
+        ).first()
         admin_user = User.query.get(admin_membership.user_id) if admin_membership else None
         emp_count = Employee.query.filter_by(company_id=c.id).count()
 
@@ -248,7 +259,10 @@ def get_company_detail(company_id: int):
     if not company:
         return jsonify({'error': 'Company not found.'}), 404
 
-    admin_membership = CompanyMembership.query.filter_by(company_id=company.id, role=UserRole.COMPANY_ADMIN.value).first()
+    admin_membership = CompanyMembership.query.filter(
+        CompanyMembership.company_id == company.id,
+        CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value])
+    ).first()
     admin_user = User.query.get(admin_membership.user_id) if admin_membership else None
     emp_count = Employee.query.filter_by(company_id=company.id).count()
 
@@ -334,6 +348,30 @@ def approve_company(company_id: int):
     company.reviewed_at = now
     company.reviewed_by_id = current_user.id
     company.review_notes = reason
+
+    approval_rec = CompanyApproval.query.filter_by(company_id=company.id).first()
+    if approval_rec:
+        approval_rec.status = 'approved'
+        approval_rec.reviewer_id = current_user.id
+        approval_rec.review_notes = reason
+        approval_rec.decided_at = now
+    else:
+        db.session.add(CompanyApproval(
+            company_id=company.id,
+            status='approved',
+            reviewer_id=current_user.id,
+            review_notes=reason,
+            decided_at=now
+        ))
+    RegistrationRequest.query.filter_by(company_id=company.id, registration_type='new_company').update({
+        'status': RegistrationStatus.ACTIVE.value
+    })
+    for m in CompanyMembership.query.filter_by(company_id=company.id).all():
+        if m.user and m.user.registration_status in (
+            RegistrationStatus.EMAIL_VERIFICATION_PENDING.value,
+            RegistrationStatus.COMPANY_APPROVAL_PENDING.value
+        ):
+            m.user.registration_status = RegistrationStatus.ACTIVE.value
     db.session.commit()
 
     # Ensure industry-specific workspace configuration & defaults are initialized cleanly
@@ -356,8 +394,11 @@ def approve_company(company_id: int):
         description=f"Company workspace '{company.name}' approved and authorized for enterprise operations."
     )
 
-    # In-app notification to company admin
-    admin_membership = CompanyMembership.query.filter_by(company_id=company.id, role=UserRole.COMPANY_ADMIN.value).first()
+    # In-app notification to company admin/owner
+    admin_membership = CompanyMembership.query.filter(
+        CompanyMembership.company_id == company.id,
+        CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value])
+    ).first()
     if admin_membership:
         notif = Notification(
             user_id=admin_membership.user_id,
@@ -392,6 +433,18 @@ def reject_company(company_id: int):
     company.reviewed_at = now
     company.reviewed_by_id = current_user.id
     company.review_notes = reason
+    CompanyApproval.query.filter_by(company_id=company.id).update({
+        'status': 'rejected',
+        'reviewer_id': current_user.id,
+        'review_notes': reason,
+        'decided_at': now
+    })
+    RegistrationRequest.query.filter_by(company_id=company.id, registration_type='new_company').update({
+        'status': RegistrationStatus.REJECTED.value
+    })
+    for m in CompanyMembership.query.filter_by(company_id=company.id).all():
+        if m.user:
+            m.user.registration_status = RegistrationStatus.REJECTED.value
     db.session.commit()
 
     PlatformActivityService.record_enrollment_status(

@@ -1,6 +1,6 @@
 from app.models.base import db
 from app.models.enums import (
-    UserRole, CompanyStatus, EmploymentStatus, InvitationStatus,
+    UserRole, CompanyStatus, RegistrationStatus, EmploymentStatus, InvitationStatus,
     ApprovalStatus, ApprovalCategory,
     CorrectionStatus, PayrollStatus, PaymentStatus, DefectStatus,
     DefectSeverity, PdcaPhase, AuditOutcome, AuditHealthStatus
@@ -8,6 +8,10 @@ from app.models.enums import (
 from app.models.company import Company, CompanyMembership
 from app.models.industry import CompanyIndustryConfig, CompanySettingsRecord, CompanyLocation
 from app.models.rbac import Permission, Role, RolePermission
+from app.models.registration import (
+    Industry, IndustryDesignation, RegistrationRequest,
+    UserDesignation, RoleAssignmentRequest, CompanyApproval
+)
 from app.models.user import User
 from app.models.department import Department
 from app.models.employee import Employee
@@ -37,13 +41,15 @@ from app.models.notification import Notification
 
 __all__ = [
     'db',
-    'UserRole', 'CompanyStatus', 'EmploymentStatus', 'InvitationStatus',
+    'UserRole', 'CompanyStatus', 'RegistrationStatus', 'EmploymentStatus', 'InvitationStatus',
     'CorrectionStatus', 'PayrollStatus', 'PaymentStatus', 'DefectStatus',
     'DefectSeverity', 'PdcaPhase', 'AuditOutcome', 'AuditHealthStatus',
     'ApprovalStatus', 'ApprovalCategory',
     'Company', 'CompanyMembership',
     'CompanyIndustryConfig', 'CompanySettingsRecord', 'CompanyLocation',
     'Permission', 'Role', 'RolePermission',
+    'Industry', 'IndustryDesignation', 'RegistrationRequest',
+    'UserDesignation', 'RoleAssignmentRequest', 'CompanyApproval',
     'User',
     'Department',
     'Employee',

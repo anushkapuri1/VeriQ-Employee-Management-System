@@ -538,3 +538,59 @@ class IndustryEngine:
 
         db.session.commit()
         return cfg
+
+    @classmethod
+    def seed_industries_catalog(cls):
+        """Seeds PostgreSQL `industries` and `industry_designations` tables idempotently."""
+        from app.models.registration import Industry, IndustryDesignation
+        for idx, (key, tpl) in enumerate(INDUSTRY_TEMPLATES.items(), start=1):
+            ind = Industry.query.filter_by(key=key).first()
+            if not ind:
+                ind = Industry(
+                    key=key,
+                    label=tpl['label'],
+                    short_label=tpl['short_label'],
+                    description=tpl['description'],
+                    badge_color=tpl['badge_color'],
+                    is_active=True,
+                    sort_order=idx
+                )
+                db.session.add(ind)
+                db.session.flush()
+            else:
+                ind.label = tpl['label']
+                ind.short_label = tpl['short_label']
+                ind.description = tpl['description']
+                ind.badge_color = tpl['badge_color']
+                ind.sort_order = idx
+
+            role_examples = (tpl.get('terminology') or {}).get('role_examples') or []
+            for d_idx, title in enumerate(role_examples, start=1):
+                existing = IndustryDesignation.query.filter_by(industry_key=key, title=title).first()
+                if not existing:
+                    db.session.add(IndustryDesignation(
+                        industry_key=key,
+                        title=title,
+                        suggested_system_role='EMPLOYEE',
+                        is_active=True,
+                        sort_order=d_idx
+                    ))
+        db.session.commit()
+
+    @classmethod
+    def get_registration_catalog(cls):
+        """Returns database-backed industry & designation catalog for universal registration."""
+        from app.models.registration import Industry, IndustryDesignation
+        if Industry.query.count() == 0:
+            cls.seed_industries_catalog()
+        industries = Industry.query.filter_by(is_active=True).order_by(Industry.sort_order.asc()).all()
+        designations_by_ind = {}
+        for d in IndustryDesignation.query.filter_by(is_active=True).order_by(IndustryDesignation.sort_order.asc()).all():
+            designations_by_ind.setdefault(d.industry_key, []).append(d.to_dict())
+
+        result = []
+        for ind in industries:
+            d = ind.to_dict()
+            d['suggested_designations'] = designations_by_ind.get(ind.key, [])
+            result.append(d)
+        return result

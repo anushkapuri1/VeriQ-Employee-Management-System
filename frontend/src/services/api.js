@@ -36,7 +36,9 @@ export const authAPI = {
   login: (credentials) => api.post('/auth/login', credentials),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
-  register: (data) => api.post('/auth/register-company', data),
+  getRegistrationCatalog: () => api.get('/auth/registration-catalog'),
+  registerUniversal: (data) => api.post('/auth/register-universal', data),
+  register: (data) => api.post('/auth/register-universal', data),
   registerCompany: (data) => api.post('/auth/register-company', data),
   registerHR: (data) => api.post('/auth/invite', { ...data, role: 'HR_MANAGER' }),
   registerEmployee: (data) => api.post('/auth/invite', { ...data, role: 'EMPLOYEE' }),
@@ -302,6 +304,8 @@ export const rolesAPI = {
   createRole: (data) => api.post('/roles', data),
   updateRole: (id, data) => api.put(`/roles/${id}`, data),
   assignRole: (data) => api.post('/roles/assign', data),
+  getAssignmentRequests: (params) => api.get('/roles/assignment-requests', { params }),
+  decideAssignmentRequest: (id, data) => api.post(`/roles/assignment-requests/${id}/decide`, data),
 };
 
 export const workspaceAPI = {

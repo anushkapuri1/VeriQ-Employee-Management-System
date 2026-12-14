@@ -16,6 +16,16 @@ class CompanyStatus(str, enum.Enum):
     REJECTED = "rejected"
     SUSPENDED = "suspended"
 
+
+class RegistrationStatus(str, enum.Enum):
+    EMAIL_VERIFICATION_PENDING = "email_verification_pending"
+    COMPANY_APPROVAL_PENDING = "company_approval_pending"
+    INVITATION_PENDING = "invitation_pending"
+    PENDING_ROLE_ASSIGNMENT = "pending_role_assignment"
+    ACTIVE = "active"
+    REJECTED = "rejected"
+    SUSPENDED = "suspended"
+
 class EmploymentStatus(str, enum.Enum):
     ACTIVE = "active"
     PROBATION = "probation"

@@ -209,15 +209,15 @@ export default function Login() {
             </Button>
           </form>
 
-          {/* Registration Links */}
+          {/* Single Universal Registration Link */}
           <div className="pt-3 border-t border-brand-border/60 dark:border-[#1E2E4A]/80 text-center text-xs text-brand-text-secondary">
-            Don't have a company account yet?{' '}
+            New to VeriQ?{' '}
             <Link
               to="/register"
               className="font-bold text-brand-primary dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 ml-1"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Register Organization</span>
+              <span>Create Your VeriQ Account</span>
             </Link>
           </div>
         </div>

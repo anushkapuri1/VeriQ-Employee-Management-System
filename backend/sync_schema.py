@@ -27,8 +27,24 @@ def sync_schema():
         company_cols = [c['name'] for c in inspector.get_columns('companies')]
         membership_cols = [c['name'] for c in inspector.get_columns('company_memberships')]
         emp_cols = [c['name'] for c in inspector.get_columns('employees')]
+        user_cols = [c['name'] for c in inspector.get_columns('users')]
+        inv_cols = [c['name'] for c in inspector.get_columns('invitations')]
 
         with db.engine.connect() as conn:
+            _ensure_columns(conn, 'users', user_cols, [
+                ('registration_status', "VARCHAR(50) DEFAULT 'active' NOT NULL"),
+                ('selected_role_label', 'VARCHAR(120)'),
+                ('user_designation', 'VARCHAR(150)'),
+                ('terms_accepted_at', 'TIMESTAMP WITH TIME ZONE'),
+            ])
+
+            _ensure_columns(conn, 'invitations', inv_cols, [
+                ('designation', 'VARCHAR(150)'),
+                ('intended_role_label', 'VARCHAR(120)'),
+                ('custom_role_id', 'INTEGER REFERENCES roles(id) ON DELETE SET NULL'),
+                ('max_uses', 'INTEGER DEFAULT 1 NOT NULL'),
+                ('use_count', 'INTEGER DEFAULT 0 NOT NULL'),
+            ])
             _ensure_columns(conn, 'companies', company_cols, [
                 ('company_size', 'VARCHAR(50)'),
                 ('state', 'VARCHAR(100)'),
@@ -73,6 +89,7 @@ def sync_schema():
         from app.models.company import Company
 
         RBACService.ensure_permissions_seeded()
+        IndustryEngine.seed_industries_catalog()
         for comp in Company.query.all():
             IndustryEngine.get_or_create_config(comp)
             print(f"Verified workspace config for Company #{comp.id}: {comp.name} ({comp.industry})")

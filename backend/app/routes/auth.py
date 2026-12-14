@@ -3,22 +3,47 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify, current_app
 from flask_login import login_user, logout_user, current_user, login_required
 from app.models.base import db
-from app.models.enums import UserRole, CompanyStatus, InvitationStatus, AuditOutcome
+from app.models.enums import UserRole, CompanyStatus, RegistrationStatus, InvitationStatus, AuditOutcome
 from app.models.company import Company, CompanyMembership
 from app.models.user import User
 from app.models.employee import Employee
 from app.models.department import Department
 from app.models.invitation import Invitation
 from app.models.verification import EmailVerificationToken, PasswordResetToken
+from app.models.registration import RegistrationRequest, CompanyApproval
 from app.services.email_service import EmailService
 from app.services.phone_service import PhoneService
 from app.services.audit_service import AuditService
 from app.services.platform_activity_service import PlatformActivityService
 from app.services.industry_engine import IndustryEngine
+from app.services.registration_service import (
+    RegistrationService, COMMON_ROLE_CHOICES, extract_invitation_token
+)
 from app.utils.decorators import auth_required, company_admin_required, hr_manager_required
+from app.utils.rate_limit import rate_limit
 from app.utils.sanitization import normalize_email
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
+
+
+@auth_bp.route('/registration-catalog', methods=['GET'])
+def registration_catalog():
+    """Public read-only catalog of roles, industries, and suggested designations for the Universal Registration Page."""
+    return jsonify({
+        'roles': COMMON_ROLE_CHOICES,
+        'industries': IndustryEngine.get_registration_catalog(),
+        'company_sizes': ['1-25', '26-100', '101-500', '501-2000', '2000+'],
+    }), 200
+
+
+@auth_bp.route('/register-universal', methods=['POST'])
+@rate_limit(max_requests=20, window_seconds=300, scope='register_universal')
+def register_universal():
+    """Single universal account registration entry point for all eligible stakeholders and industries."""
+    data = request.get_json() or {}
+    client_ip = (request.headers.get('X-Forwarded-For') or request.remote_addr or '').split(',')[0].strip() or None
+    payload, status_code = RegistrationService.register_universal(data, ip_address=client_ip)
+    return jsonify(payload), status_code
 
 @auth_bp.route('/register-company', methods=['POST'])
 @auth_bp.route('/register/company', methods=['POST'])
@@ -178,6 +203,7 @@ def register_company():
 
 
 @auth_bp.route('/login', methods=['POST'])
+@rate_limit(max_requests=30, window_seconds=300, scope='login')
 def login():
     """Authenticates user credentials and initiates session."""
     data = request.get_json() or {}
@@ -263,11 +289,25 @@ def verify_email():
     user.is_email_verified = True
     token_record.is_consumed = True
 
-    # Check if primary company should move to verified if pending
+    # Check if primary company should advance workflow upon email ownership proof
     if user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value) and user.primary_company:
-        user.primary_company.email_verified_at = datetime.now(timezone.utc)
-        if user.primary_company.status == CompanyStatus.PENDING_REVIEW.value:
-            user.primary_company.status = CompanyStatus.VERIFIED.value
+        comp = user.primary_company
+        comp.email_verified_at = datetime.now(timezone.utc)
+        if comp.status == CompanyStatus.PENDING_EMAIL_VERIFICATION.value:
+            comp.status = CompanyStatus.PENDING_REVIEW.value
+            user.registration_status = RegistrationStatus.COMPANY_APPROVAL_PENDING.value
+            CompanyApproval.query.filter_by(company_id=comp.id).update({'status': CompanyStatus.PENDING_REVIEW.value})
+            RegistrationRequest.query.filter_by(user_id=user.id, company_id=comp.id).update({
+                'status': RegistrationStatus.COMPANY_APPROVAL_PENDING.value
+            })
+            PlatformActivityService.record_enrollment_status(
+                company_id=comp.id,
+                status='email_verified',
+                actor=user,
+                notes='Email ownership verified; awaiting Super Admin company approval.'
+            )
+        elif comp.status == CompanyStatus.PENDING_REVIEW.value:
+            comp.status = CompanyStatus.VERIFIED.value
 
     db.session.commit()
 
@@ -455,10 +495,19 @@ def create_invitation():
         'hr': UserRole.HR_MANAGER.value,
         'admin': UserRole.COMPANY_ADMIN.value,
         'company_admin': UserRole.COMPANY_ADMIN.value,
+        'company_owner': UserRole.COMPANY_OWNER.value,
         'quality_manager': UserRole.HR_MANAGER.value,
+        'custom': UserRole.CUSTOM.value,
     }
     role = role_map.get(raw_role.lower(), raw_role.upper())
     department_id = data.get('department_id')
+    designation = (data.get('designation') or '').strip() or None
+    intended_role_label = (data.get('intended_role_label') or '').strip() or None
+    custom_role_id = data.get('custom_role_id') or None
+    try:
+        max_uses = max(1, int(data.get('max_uses', 1)))
+    except (TypeError, ValueError):
+        max_uses = 1
     company_id = current_user.primary_company_id
 
     if not email or '@' not in email:
@@ -468,8 +517,8 @@ def create_invitation():
     if current_user.role == UserRole.HR_MANAGER.value:
         if role != UserRole.EMPLOYEE.value:
             return jsonify({'error': 'HR Managers can only invite Employees.'}), 403
-    elif current_user.role == UserRole.COMPANY_ADMIN.value:
-        if role not in [UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value]:
+    elif current_user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value):
+        if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
             return jsonify({'error': f"Invalid invitation role '{role}'."}), 400
     else:
         return jsonify({'error': 'Unauthorized to invite users.'}), 403
@@ -500,10 +549,15 @@ def create_invitation():
         company_id=company_id,
         email=email,
         role=role,
+        designation=designation,
+        intended_role_label=intended_role_label,
+        custom_role_id=custom_role_id,
         department_id=department_id,
         token_hash=token_hash,
         raw_token=raw_token,
         status=InvitationStatus.PENDING.value,
+        max_uses=max_uses,
+        use_count=0,
         expires_at=expires_at,
         created_by_id=current_user.id
     )
@@ -647,8 +701,7 @@ def get_invitation_details(token=None):
     """
     if not token:
         token = request.args.get('token', '').strip() or request.args.get('t', '').strip()
-    else:
-        token = token.strip()
+    token = extract_invitation_token(token)
 
     if not token:
         return jsonify({'error': 'Token is required.', 'valid': False}), 400
@@ -665,9 +718,9 @@ def get_invitation_details(token=None):
     if not invitation:
         return jsonify({'error': 'Invalid invitation token.', 'valid': False}), 404
 
-    if invitation.status == InvitationStatus.ACCEPTED.value:
+    if invitation.status == InvitationStatus.ACCEPTED.value or (invitation.use_count or 0) >= (invitation.max_uses or 1):
         return jsonify({
-            'error': 'This invitation has already been accepted. Please sign in to your workspace.',
+            'error': 'This invitation has already been accepted or reached its usage limit. Please sign in to your workspace.',
             'valid': False,
             'is_accepted': True
         }), 400
@@ -688,7 +741,17 @@ def get_invitation_details(token=None):
 
     inv_dict = invitation.to_dict()
     company_name = invitation.company.name if invitation.company else 'VeriQ Workspace'
+    comp_industry = invitation.company.industry if invitation.company else 'it_software'
+    ind_cfg = invitation.company.industry_config if invitation.company and hasattr(invitation.company, 'industry_config') else None
     inv_dict['company_name'] = company_name
+    inv_dict['company_industry'] = comp_industry
+    inv_dict['company_industry_label'] = ind_cfg.industry_label if ind_cfg else comp_industry
+
+    # Non-sensitive company departments for optional department confirmation
+    company_depts = [
+        {'id': d.id, 'name': d.name}
+        for d in Department.query.filter_by(company_id=invitation.company_id).order_by(Department.name.asc()).all()
+    ]
 
     # Check if there is an employee profile associated with this email
     emp = Employee.query.filter_by(company_id=invitation.company_id, email=invitation.email).first()
@@ -701,8 +764,14 @@ def get_invitation_details(token=None):
         'invitation': inv_dict,
         'email': invitation.email,
         'role': invitation.role.lower(),
+        'designation': invitation.designation or (emp.designation if emp else None),
+        'intended_role_label': invitation.intended_role_label,
         'company_name': company_name,
+        'company_industry': comp_industry,
+        'company_industry_label': inv_dict['company_industry_label'],
+        'department_id': invitation.department_id,
         'department_name': invitation.department.name if invitation.department else None,
+        'departments': company_depts,
         'employee_name': inv_dict.get('employee_name')
     }), 200
 
@@ -748,16 +817,19 @@ def update_user_role(user_id: int):
         'hr_manager': UserRole.HR_MANAGER.value,
         'admin': UserRole.COMPANY_ADMIN.value,
         'company_admin': UserRole.COMPANY_ADMIN.value,
+        'company_owner': UserRole.COMPANY_OWNER.value,
         'quality_manager': UserRole.HR_MANAGER.value,
+        'custom': UserRole.CUSTOM.value,
     }
     role = role_map.get(raw_role, raw_role.upper())
 
-    if role not in [UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value]:
+    if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
         return jsonify({'error': f"Invalid role '{raw_role}'."}), 400
 
     membership.role = role
     if membership.user:
         membership.user.role = role
+        membership.user.registration_status = RegistrationStatus.ACTIVE.value
     db.session.commit()
 
     return jsonify({
@@ -777,7 +849,7 @@ def accept_invitation():
     Supports both /accept-invitation and /register/* endpoint paths.
     """
     data = request.get_json() or {}
-    token = (data.get('token') or data.get('invitation_token') or '').strip()
+    token = extract_invitation_token(data.get('token') or data.get('invitation_token') or '')
     full_name = (data.get('full_name') or '').strip()
     password = data.get('password')
     phone = (data.get('phone') or '').strip()
@@ -807,7 +879,7 @@ def accept_invitation():
     if not invitation:
         return jsonify({'error': 'Invalid invitation token. Please check the invitation email received.'}), 400
 
-    if invitation.status == InvitationStatus.ACCEPTED.value:
+    if invitation.status == InvitationStatus.ACCEPTED.value or (invitation.use_count or 0) >= (invitation.max_uses or 1):
         return jsonify({'error': 'This invitation token has already been accepted. Please sign in to your workspace.'}), 400
 
     if invitation.expires_at and invitation.expires_at < datetime.now(timezone.utc):
@@ -845,12 +917,15 @@ def accept_invitation():
                 user_id=user.id,
                 company_id=invitation.company_id,
                 role=invitation.role,
+                custom_role_id=invitation.custom_role_id,
                 is_active=True
             )
             db.session.add(membership)
 
         # Mark invitation accepted
-        invitation.status = InvitationStatus.ACCEPTED.value
+        invitation.use_count = (invitation.use_count or 0) + 1
+        if invitation.use_count >= (invitation.max_uses or 1):
+            invitation.status = InvitationStatus.ACCEPTED.value
         invitation.accepted_at = datetime.now(timezone.utc)
 
         # Check if employee record already exists with this email in the company

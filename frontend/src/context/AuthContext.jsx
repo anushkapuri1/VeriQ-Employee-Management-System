@@ -47,7 +47,19 @@ export function AuthProvider({ children }) {
     return response.data;
   };
 
+  const registerUniversal = async (data) => {
+    const response = await authAPI.registerUniversal(data);
+    if (response.data?.user && response.data?.registration_type === 'join_company') {
+      setUser(response.data.user);
+      await loadWorkspaceConfig(response.data.user);
+    }
+    return response.data;
+  };
+
   const register = async (data) => {
+    if (data?.endpoint === '/auth/register-universal' || data?.registration_type) {
+      return registerUniversal(data);
+    }
     let response;
     const isCompanyReg = !data?.invitation_token && !data?.token && (!data?.endpoint || data.endpoint === '/auth/register-company' || data.endpoint === '/auth/register/company');
     if (isCompanyReg) {
@@ -132,6 +144,7 @@ export function AuthProvider({ children }) {
         loading,
         login,
         register,
+        registerUniversal,
         logout,
         checkAuth,
         ...roleHelpers,
