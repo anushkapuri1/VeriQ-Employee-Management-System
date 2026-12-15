@@ -7,7 +7,8 @@ from app.models.enums import (
 )
 from app.models.company import Company, CompanyMembership
 from app.models.industry import CompanyIndustryConfig, CompanySettingsRecord, CompanyLocation
-from app.models.rbac import Permission, Role, RolePermission
+from app.models.rbac import Permission, Role, RolePermission, UserPermission
+from app.models.financial import SalaryStructure, EmployeeSalaryRecord, EmployeeBankDetail
 from app.models.registration import (
     Industry, IndustryDesignation, RegistrationRequest,
     UserDesignation, RoleAssignmentRequest, CompanyApproval
@@ -47,7 +48,8 @@ __all__ = [
     'ApprovalStatus', 'ApprovalCategory',
     'Company', 'CompanyMembership',
     'CompanyIndustryConfig', 'CompanySettingsRecord', 'CompanyLocation',
-    'Permission', 'Role', 'RolePermission',
+    'Permission', 'Role', 'RolePermission', 'UserPermission',
+    'SalaryStructure', 'EmployeeSalaryRecord', 'EmployeeBankDetail',
     'Industry', 'IndustryDesignation', 'RegistrationRequest',
     'UserDesignation', 'RoleAssignmentRequest', 'CompanyApproval',
     'User',

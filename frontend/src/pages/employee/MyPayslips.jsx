@@ -10,7 +10,7 @@ import {
   Eye,
   X
 } from 'lucide-react';
-import { payrollAPI } from '../../services/api';
+import { payrollAPI, employeesAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import Card from '../../components/ui/Card';
@@ -24,22 +24,44 @@ export default function MyPayslips() {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [payslips, setPayslips] = useState([]);
+  const [mySalary, setMySalary] = useState(null);
+  const [myBank, setMyBank] = useState(null);
+  const [bankModal, setBankModal] = useState(false);
+  const [bankForm, setBankForm] = useState({ account_holder_name: '', bank_name: '', account_number: '', routing_or_ifsc: '' });
   const [selectedSlip, setSelectedSlip] = useState(null);
 
+  const loadSelfFinancial = async () => {
+    try {
+      setLoading(true);
+      const [slipsRes, salRes] = await Promise.all([
+        payrollAPI.getMyPayslips(),
+        payrollAPI.getMySalary().catch(() => ({ data: {} })),
+      ]);
+      setPayslips(slipsRes.data.payslips || []);
+      setMySalary(salRes.data?.salary || null);
+      setMyBank(salRes.data?.bank_details || null);
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Failed to load your payslips.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchPayslips = async () => {
-      try {
-        setLoading(true);
-        const res = await payrollAPI.getMyPayslips();
-        setPayslips(res.data.payslips || []);
-      } catch (err) {
-        toast.error(err.formattedMessage || 'Failed to load your payslips.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchPayslips();
+    loadSelfFinancial();
   }, []);
+
+  const handleBankUpdateRequest = async (e) => {
+    e.preventDefault();
+    if (!mySalary?.employee_id) return;
+    try {
+      await employeesAPI.updateBankDetails(mySalary.employee_id, bankForm);
+      toast.success('Bank update request submitted for Four-Eyes approval.');
+      setBankModal(false);
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Failed to submit bank request');
+    }
+  };
 
   const handleDownload = (rec) => {
     const url = payrollAPI.downloadPayslipUrl(rec.id);
@@ -59,9 +81,44 @@ export default function MyPayslips() {
           </span>
         </div>
         <p className="text-sm text-sand-muted mt-1">
-          Review your finalized monthly compensation statements, statutory deductions, and payment transaction details.
+          Review your finalized monthly compensation statements, base salary, masked settlement bank account, and payment details.
         </p>
       </div>
+
+      {/* Own Compensation & Encrypted Bank Card */}
+      {mySalary && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Card className="p-4 bg-plum-900 border-plum-800">
+            <span className="text-xs font-semibold text-sand-muted uppercase tracking-wider">My Active Base Compensation</span>
+            <div className="text-2xl font-bold font-mono text-sand mt-2">
+              {formatCurrency(mySalary.base_salary, mySalary.currency)}
+            </div>
+            <div className="text-xs text-sand-muted mt-1">Employee Code: {mySalary.employee_id_number}</div>
+          </Card>
+
+          <Card className="p-4 bg-plum-900 border-plum-800 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-sand-muted uppercase tracking-wider">My Settlement Bank Account</span>
+                <button
+                  onClick={() => setBankModal(true)}
+                  className="text-xs font-bold text-lime hover:underline"
+                >
+                  Request Update
+                </button>
+              </div>
+              {myBank ? (
+                <div className="mt-2 space-y-0.5 text-xs">
+                  <div className="font-bold text-sand">{myBank.bank_name}</div>
+                  <div className="font-mono text-lime">{myBank.account_number_masked} · {myBank.routing_or_ifsc_masked}</div>
+                </div>
+              ) : (
+                <p className="text-xs text-sand-muted mt-2">No bank account on file yet.</p>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
 
       {/* Summary KPI Cards if available */}
       {latestSlip && (
@@ -309,6 +366,27 @@ export default function MyPayslips() {
                 </Button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {bankModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-plum-900 border border-plum-700 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-plum-800 pb-3">
+              <h3 className="text-base font-bold text-sand">Request Bank Details Update</h3>
+              <button onClick={() => setBankModal(false)} className="text-sand-muted hover:text-sand"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleBankUpdateRequest} className="space-y-3 text-xs">
+              <input required value={bankForm.account_holder_name} onChange={(e) => setBankForm({ ...bankForm, account_holder_name: e.target.value })} placeholder="Account Holder Name" className="w-full px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand" />
+              <input required value={bankForm.bank_name} onChange={(e) => setBankForm({ ...bankForm, bank_name: e.target.value })} placeholder="Bank Name" className="w-full px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand" />
+              <input required value={bankForm.account_number} onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })} placeholder="Account Number" className="w-full px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand font-mono" />
+              <input required value={bankForm.routing_or_ifsc} onChange={(e) => setBankForm({ ...bankForm, routing_or_ifsc: e.target.value })} placeholder="IFSC / Routing Code" className="w-full px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand font-mono" />
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setBankModal(false)}>Cancel</Button>
+                <Button type="submit" variant="primary" size="sm">Submit for Approval</Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

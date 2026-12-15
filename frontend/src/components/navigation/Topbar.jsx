@@ -22,11 +22,27 @@ export default function Topbar({ setMobileOpen }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [globalQuery, setGlobalQuery] = useState('');
 
-  const { user, isEmployee, logout } = useAuth();
+  const { user, isEmployee, isSuperAdmin, hasPermission, logout } = useAuth();
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const handleGlobalSearch = (e) => {
+    e.preventDefault();
+    const q = globalQuery.trim();
+    if (!q) return;
+    if (isSuperAdmin) {
+      navigate(`/super-admin/companies?search=${encodeURIComponent(q)}`);
+    } else if (isEmployee) {
+      navigate('/my-profile');
+    } else if (hasPermission('employees.view') || hasPermission('employee.personal.read')) {
+      navigate(`/employees?search=${encodeURIComponent(q)}`);
+    } else {
+      navigate('/');
+    }
+  };
 
   const profileRef = useRef(null);
   const notifRef = useRef(null);
@@ -155,6 +171,20 @@ export default function Topbar({ setMobileOpen }) {
 
       {/* Right Controls */}
       <div className="flex items-center gap-2.5 sm:gap-3">
+        {/* Permission-Aware Global Search */}
+        {!isEmployee && (
+          <form onSubmit={handleGlobalSearch} className="hidden xl:block relative">
+            <Search className="w-3.5 h-3.5 text-brand-text-secondary dark:text-brandDark-text-secondary absolute left-3 top-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              placeholder={isSuperAdmin ? 'Search companies...' : 'Search workforce, ID...'}
+              className="pl-8 pr-3 py-1.5 w-52 text-xs rounded-xl bg-white dark:bg-brandDark-card border border-brand-border dark:border-brandDark-border text-brand-text dark:text-brandDark-text focus:outline-none focus:border-brand-primary transition-all"
+            />
+          </form>
+        )}
+
         {/* Theme Toggle */}
         <ThemeToggle />
 

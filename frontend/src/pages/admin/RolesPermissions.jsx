@@ -212,7 +212,8 @@ export default function RolesPermissions() {
                   >
                     <option value="COMPANY_OWNER">Company Owner</option>
                     <option value="COMPANY_ADMIN">Company Admin</option>
-                    <option value="HR_MANAGER">HR Manager</option>
+                    <option value="HR_MANAGER">HR Manager (Non-Financial)</option>
+                    <option value="ACCOUNTANT">Accountant / Finance Manager</option>
                     <option value="EMPLOYEE">Employee</option>
                     <option value="CUSTOM">Custom Role Only</option>
                   </select>

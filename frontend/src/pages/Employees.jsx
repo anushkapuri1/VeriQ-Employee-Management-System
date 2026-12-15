@@ -19,6 +19,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { employeesAPI, departmentsAPI } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { COUNTRIES, getCountryByName } from '../utils/countries';
 import { useToast } from '../context/ToastContext';
 import Card from '../components/ui/Card';
@@ -65,6 +66,8 @@ export default function Employees() {
 
   const [searchParams] = useSearchParams();
   const toast = useToast();
+  const { hasPermission } = useAuth();
+  const canReadSalary = hasPermission('employee.salary.read');
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -334,8 +337,8 @@ export default function Employees() {
               <option value="created_at:asc">Oldest First</option>
               <option value="full_name:asc">Name (A-Z)</option>
               <option value="full_name:desc">Name (Z-A)</option>
-              <option value="salary:desc">Salary (Highest)</option>
-              <option value="salary:asc">Salary (Lowest)</option>
+              {canReadSalary && <option value="base_salary:desc">Salary (Highest)</option>}
+              {canReadSalary && <option value="base_salary:asc">Salary (Lowest)</option>}
             </select>
           </div>
         </div>
@@ -468,30 +471,26 @@ export default function Employees() {
                       {emp.joining_date}
                     </td>
 
-                    {/* Salary & Period */}
+                    {/* Salary & Period (Strictly permission-gated) */}
                     <td className="py-3.5 px-4 text-right font-mono text-[13px] text-charcoal-900 dark:text-ivory">
-                      <div className="flex flex-col items-end">
-                        <div className="flex items-center gap-1.5 font-bold">
-                          <span className="text-[11px] font-semibold text-muted-dark dark:text-lavender/70 px-1.5 py-0.5 rounded bg-canvas-muted dark:bg-charcoal-700">
-                            {emp.salary_currency || 'INR'}
-                          </span>
-                          <span>
-                            {(emp.salary_currency || 'INR') === 'USD'
-                              ? formatUSD(emp.salary)
-                              : formatINR(emp.salary)}
-                          </span>
-                          <span className="text-[11px] font-normal text-muted">
-                            {emp.salary_period === 'Monthly' ? '/mo' : '/yr'}
-                          </span>
+                      {emp.salary_restricted || !canReadSalary ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-500/10 text-muted border border-slate-500/20">
+                          Restricted
+                        </span>
+                      ) : (
+                        <div className="flex flex-col items-end">
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <span className="text-[11px] font-semibold text-muted-dark dark:text-lavender/70 px-1.5 py-0.5 rounded bg-canvas-muted dark:bg-charcoal-700">
+                              {emp.currency || emp.salary_currency || 'INR'}
+                            </span>
+                            <span>
+                              {(emp.currency || emp.salary_currency || 'INR') === 'USD'
+                                ? formatUSD(emp.base_salary ?? emp.salary ?? 0)
+                                : formatINR(emp.base_salary ?? emp.salary ?? 0)}
+                            </span>
+                          </div>
                         </div>
-                        {emp.salary_period === 'Monthly' && (
-                          <span className="text-[10.5px] font-medium text-teal dark:text-teal/90">
-                            Annualized: {(emp.salary_currency || 'INR') === 'USD'
-                              ? formatUSD(emp.annual_salary || Number(emp.salary || 0) * 12)
-                              : formatINR(emp.annual_salary || Number(emp.salary || 0) * 12)}
-                          </span>
-                        )}
-                      </div>
+                      )}
                     </td>
 
                     {/* Actions Menu */}
@@ -608,11 +607,11 @@ export default function Employees() {
               <div className="flex items-center justify-between font-bold">
                 <span className="text-teal flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
-                  {importResult.imported} Record(s) Imported
+                  {importResult.created_count ?? importResult.imported ?? 0} Record(s) Imported
                 </span>
                 <span className="text-coral flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4" />
-                  {importResult.errors?.length || 0} Error(s) Prevented
+                  {importResult.skipped_count ?? importResult.errors?.length ?? 0} Error(s) Prevented
                 </span>
               </div>
 
@@ -620,7 +619,7 @@ export default function Employees() {
                 <div className="mt-2 max-h-36 overflow-y-auto space-y-1 text-xs font-mono">
                   {importResult.errors.map((err, i) => (
                     <div key={i} className="p-1.5 rounded bg-coral/10 text-coral">
-                      Row {err.row}: {Array.isArray(err.errors) ? err.errors.join('; ') : err.errors}
+                      Row {err.row}: {err.error || (Array.isArray(err.errors) ? err.errors.join('; ') : err.errors)}
                     </div>
                   ))}
                 </div>

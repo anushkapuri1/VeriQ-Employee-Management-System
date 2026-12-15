@@ -23,10 +23,10 @@ import Modal from '../../components/ui/Modal';
 import LoadingState from '../../components/ui/LoadingState';
 
 const ROLES = [
-  { value: 'employee', label: 'Employee (Self-Service Portal)', desc: 'View own profile, quality status, and submit correction requests' },
-  { value: 'hr_manager', label: 'HR Manager', desc: 'Manage workforce directory, approve/reject correction requests, view reports' },
-  { value: 'quality_manager', label: 'Quality Analyst', desc: 'Data Quality Center, validation scans, TQM Studio root-cause analysis' },
-  { value: 'admin', label: 'Company Administrator', desc: 'Full company workspace management, settings, and user provisioning' },
+  { value: 'employee', label: 'Employee (Self-Service Portal)', desc: 'View own profile, quality status, own salary/payslips, and submit correction requests' },
+  { value: 'hr_manager', label: 'HR Manager', desc: 'Manage non-financial workforce records, attendance, validation lab & TQM (no salary/bank access)' },
+  { value: 'accountant', label: 'Accountant / Finance Manager', desc: 'Authorized financial role: view salary/bank details, process payroll, and generate payslips' },
+  { value: 'admin', label: 'Company Administrator', desc: 'Manage company workspace, permissions, approvals & policies (financial access requires grant)' },
 ];
 
 export default function UserManagement() {

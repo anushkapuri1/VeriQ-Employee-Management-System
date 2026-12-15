@@ -10,6 +10,7 @@ from werkzeug.utils import secure_filename
 from app.models.base import db
 from app.models.enums import UserRole, EmploymentStatus, DefectStatus, AuditOutcome, ApprovalCategory
 from app.models.employee import Employee
+from app.models.financial import EmployeeBankDetail, EmployeeSalaryRecord
 from app.models.department import Department
 from app.models.industry import CompanyLocation
 from app.models.workforce_ops import EmployeeDocument
@@ -26,7 +27,27 @@ MAX_DOC_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 employees_bp = Blueprint('employees', __name__, url_prefix='/api/employees')
 
-def compute_employee_trust_profile(emp):
+
+def _is_own_employee(emp: Employee) -> bool:
+    return bool(
+        emp and (
+            emp.user_id == current_user.id or
+            (emp.email and current_user.email and emp.email.lower() == current_user.email.lower())
+        )
+    )
+
+
+def _can_read_employee_financial(emp: Employee) -> bool:
+    if not emp or current_user.role == UserRole.SUPER_ADMIN.value:
+        return False
+    if _is_own_employee(emp):
+        return True
+    if current_user.role == UserRole.EMPLOYEE.value:
+        return False
+    return current_user.has_permission('employee.salary.read')
+
+
+def compute_employee_trust_profile(emp, include_financial: bool = False):
     """Calculates comprehensive ISO-8000 data trust profile for an employee."""
     defects = DataDefect.query.filter_by(company_id=emp.company_id, entity_type='employee', entity_id=emp.id).filter(
         DataDefect.status.in_([DefectStatus.OPEN.value, DefectStatus.IN_PROGRESS.value, DefectStatus.PENDING_REVIEW.value])
@@ -71,7 +92,7 @@ def compute_employee_trust_profile(emp):
         },
         {
             'name': 'Base Salary',
-            'value': f"{emp.currency} {float(emp.base_salary):,.2f}",
+            'value': f"{emp.currency} {float(emp.base_salary):,.2f}" if include_financial else 'Protected / Restricted',
             'status': 'Validated' if emp.base_salary and emp.base_salary > 0 else 'Missing',
             'last_verified': emp.updated_at.isoformat() if emp.updated_at else None,
             'source': 'Payroll Engine'
@@ -136,7 +157,7 @@ def get_my_profile():
         emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
     if not emp:
         return jsonify({'error': 'Employee profile not found.', 'employee': None, 'employees': []}), 404
-    emp_dict = emp.to_dict()
+    emp_dict = emp.to_dict(include_financial=True)
     return jsonify({'employee': emp_dict, 'employees': [emp_dict]}), 200
 
 @employees_bp.route('/me/trust-profile', methods=['GET'])
@@ -149,7 +170,7 @@ def get_my_trust_profile():
         emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
     if not emp:
         return jsonify({'error': 'Employee profile not found.'}), 404
-    return jsonify(compute_employee_trust_profile(emp)), 200
+    return jsonify(compute_employee_trust_profile(emp, include_financial=True)), 200
 
 @employees_bp.route('/<int:emp_id>/trust-profile', methods=['GET'])
 @auth_required
@@ -159,29 +180,31 @@ def get_employee_trust_profile(emp_id: int):
     emp = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
     if not emp:
         return jsonify({'error': 'Employee not found.'}), 404
-    if current_user.role == UserRole.EMPLOYEE.value:
-        if emp.user_id != current_user.id and emp.email.lower() != current_user.email.lower():
-            return jsonify({'error': 'Access denied.'}), 403
-    return jsonify(compute_employee_trust_profile(emp)), 200
+    if current_user.role == UserRole.EMPLOYEE.value and not _is_own_employee(emp):
+        return jsonify({'error': 'Access denied.'}), 403
+    return jsonify(compute_employee_trust_profile(emp, include_financial=_can_read_employee_financial(emp))), 200
 
 @employees_bp.route('', methods=['GET'])
 @auth_required
 def get_employees():
     """
     Search, filter, sort, and paginate employees for current user's company.
-    Enforces tenant isolation and role restrictions:
-    - Company Admin & HR Manager: can view all company employees.
-    - Employee: can only view their own record.
+    Enforces tenant isolation and role/financial restrictions:
+    - Employee: strictly views own record only.
+    - Non-financial roles (HR, Company Admin without salary grant): salary omitted/restricted.
+    - Accountant / authorized financial roles: permitted compensation visible.
     """
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return jsonify({'error': 'Tenant workspace permission required (Super Admin blocked by Privacy Shield).'}), 403
+
     company_id = current_user.primary_company_id
 
     # Employee role restriction
     if current_user.role == UserRole.EMPLOYEE.value:
         emp = Employee.query.filter_by(company_id=company_id, user_id=current_user.id).first()
         if not emp:
-            # Fallback by email
             emp = Employee.query.filter_by(company_id=company_id, email=current_user.email).first()
-        emp_dict = emp.to_dict() if emp else None
+        emp_dict = emp.to_dict(include_financial=True) if emp else None
         return jsonify({
             'employees': [emp_dict] if emp_dict else [],
             'employee': emp_dict,
@@ -189,6 +212,9 @@ def get_employees():
             'page': 1,
             'per_page': 1
         }), 200
+
+    if not (current_user.has_permission('employees.view') or current_user.has_permission('employee.personal.read')):
+        return jsonify({'error': 'Permission denied: employees.view required.'}), 403
 
     # Query params for Admin & HR
     page = max(int(request.args.get('page', 1)), 1)
@@ -235,6 +261,7 @@ def get_employees():
         query = query.filter_by(employment_status=status)
 
     # Sorting
+    can_salary = current_user.has_permission('employee.salary.read')
     allowed_sort_fields = {
         'id': Employee.id,
         'employee_id_number': Employee.employee_id_number,
@@ -242,9 +269,10 @@ def get_employees():
         'last_name': Employee.last_name,
         'email': Employee.email,
         'joining_date': Employee.joining_date,
-        'base_salary': Employee.base_salary,
         'employment_status': Employee.employment_status
     }
+    if can_salary:
+        allowed_sort_fields['base_salary'] = Employee.base_salary
     sort_col = allowed_sort_fields.get(sort_by, Employee.id)
     if sort_dir == 'asc':
         query = query.order_by(sort_col.asc())
@@ -255,7 +283,7 @@ def get_employees():
     employees = query.offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
-        'employees': [emp.to_dict() for emp in employees],
+        'employees': [emp.to_dict(include_financial=_can_read_employee_financial(emp)) for emp in employees],
         'total': total,
         'page': page,
         'per_page': per_page
@@ -265,18 +293,29 @@ def get_employees():
 @employees_bp.route('/<int:emp_id>', methods=['GET'])
 @auth_required
 def get_employee(emp_id: int):
-    """Retrieves an employee record with tenant authorization check."""
+    """Retrieves an employee record with tenant & financial authorization check."""
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return jsonify({'error': 'Tenant workspace permission required.'}), 403
     company_id = current_user.primary_company_id
     employee = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
     if not employee:
         return jsonify({'error': 'Employee record not found.'}), 404
 
-    # If employee role, ensure they only access their own record
-    if current_user.role == UserRole.EMPLOYEE.value:
-        if employee.user_id != current_user.id and employee.email.lower() != current_user.email.lower():
-            return jsonify({'error': 'Access denied to other employee records.'}), 403
+    if current_user.role == UserRole.EMPLOYEE.value and not _is_own_employee(employee):
+        return jsonify({'error': 'Access denied to other employee records.'}), 403
 
-    return jsonify({'employee': employee.to_dict()}), 200
+    include_fin = _can_read_employee_financial(employee)
+    if include_fin and not _is_own_employee(employee):
+        AuditService.log_event(
+            action="FINANCIAL_RECORD_ACCESSED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee",
+            entity_id=employee.id,
+            details={'scope': 'employee.salary.read'}
+        )
+
+    return jsonify({'employee': employee.to_dict(include_financial=include_fin)}), 200
 
 
 @employees_bp.route('', methods=['POST'])
@@ -449,7 +488,7 @@ def create_employee():
             'requires_approval': True,
             'approval_request_id': approval_req.id,
             'approval_request': approval_req.to_dict(),
-            'employee': employee.to_dict()
+            'employee': employee.to_dict(include_financial=_can_read_employee_financial(employee))
         }), 201
 
     AuditService.log_event(
@@ -463,7 +502,7 @@ def create_employee():
 
     return jsonify({
         'message': 'Employee created successfully.',
-        'employee': employee.to_dict()
+        'employee': employee.to_dict(include_financial=_can_read_employee_financial(employee))
     }), 201
 
 
@@ -649,7 +688,7 @@ def update_employee(emp_id: int):
             'requires_approval': True,
             'approval_request_id': approval_req.id,
             'approval_request': approval_req.to_dict(),
-            'employee': employee.to_dict()
+            'employee': employee.to_dict(include_financial=_can_read_employee_financial(employee))
         }), 200
 
     db.session.commit()
@@ -665,7 +704,7 @@ def update_employee(emp_id: int):
 
     return jsonify({
         'message': 'Employee updated successfully.',
-        'employee': employee.to_dict()
+        'employee': employee.to_dict(include_financial=_can_read_employee_financial(employee))
     }), 200
 
 
@@ -750,7 +789,7 @@ def offboard_employee(emp_id: int):
             'settlement_status': employee.final_settlement_status,
         }
     )
-    return jsonify({'message': 'Employee offboarding and final settlement recorded.', 'employee': employee.to_dict()}), 200
+    return jsonify({'message': 'Employee offboarding and final settlement recorded.', 'employee': employee.to_dict(include_financial=_can_read_employee_financial(employee))}), 200
 
 
 @employees_bp.route('/<int:emp_id>/documents', methods=['GET'])
@@ -847,10 +886,12 @@ def export_employees_csv():
     output = io.StringIO()
     writer = csv.writer(output)
 
-    # Headers
+    # Export CSV with permission-gated salary column
+    can_export_salary = current_user.has_permission('payroll.export') or current_user.has_permission('employee.salary.read')
     writer.writerow([
         'Employee ID', 'First Name', 'Last Name', 'Work Email',
-        'Phone', 'Department', 'Status', 'Joining Date', 'Base Salary', 'Currency'
+        'Phone', 'Department', 'Status', 'Joining Date',
+        'Base Salary' if can_export_salary else 'Compensation Scope', 'Currency'
     ])
 
     for emp in employees:
@@ -863,7 +904,7 @@ def export_employees_csv():
             sanitize_csv_cell(emp.department.name if emp.department else 'Unassigned'),
             sanitize_csv_cell(emp.employment_status),
             sanitize_csv_cell(emp.joining_date.isoformat() if emp.joining_date else ''),
-            sanitize_csv_cell(float(emp.base_salary) if emp.base_salary is not None else 0.0),
+            sanitize_csv_cell(float(emp.base_salary) if (can_export_salary and emp.base_salary is not None) else 'Restricted'),
             sanitize_csv_cell(emp.currency)
         ])
 
@@ -882,3 +923,336 @@ def export_employees_csv():
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment;filename={filename}"}
     )
+
+
+# =====================================================================
+# STRICT SALARY, ENCRYPTED BANK DETAILS & BULK CSV IMPORT
+# =====================================================================
+
+@employees_bp.route('/<int:emp_id>/salary', methods=['GET'])
+@auth_required
+def get_employee_salary(emp_id: int):
+    """Strictly restricts employee salary details to Accountant, explicit salary.read holder, or employee owner."""
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return jsonify({'error': 'Tenant workspace permission required (Super Admin blocked).'}), 403
+
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not emp:
+        return jsonify({'error': 'Employee record not found.'}), 404
+
+    if not _can_read_employee_financial(emp):
+        AuditService.log_event(
+            action="FINANCIAL_ACCESS_DENIED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee",
+            entity_id=emp.id,
+            outcome=AuditOutcome.DENIED.value,
+            error_category="FORBIDDEN_FINANCIAL_ACCESS",
+            details={'required_permission': 'employee.salary.read', 'user_role': current_user.role}
+        )
+        return jsonify({'error': 'Financial permission required: employee.salary.read.', 'code': 'FORBIDDEN'}), 403
+
+    history = EmployeeSalaryRecord.query.filter_by(company_id=company_id, employee_id=emp.id).order_by(EmployeeSalaryRecord.effective_from.desc(), EmployeeSalaryRecord.id.desc()).all()
+    if not _is_own_employee(emp):
+        AuditService.log_event(
+            action="FINANCIAL_RECORD_ACCESSED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee_salary",
+            entity_id=emp.id,
+            details={'employee_id_number': emp.employee_id_number}
+        )
+
+    return jsonify({
+        'employee_id': emp.id,
+        'employee_id_number': emp.employee_id_number,
+        'full_name': emp.full_name,
+        'base_salary': float(emp.base_salary) if emp.base_salary is not None else 0.0,
+        'currency': emp.currency,
+        'salary_history': [h.to_dict() for h in history],
+    }), 200
+
+
+@employees_bp.route('/<int:emp_id>/salary-revision-request', methods=['POST'])
+@hr_manager_required
+def submit_salary_revision_request(emp_id: int):
+    """Allows HR Manager or Admin to propose a salary revision via Four-Eyes Approval without revealing restricted info."""
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not emp:
+        return jsonify({'error': 'Employee record not found.'}), 404
+
+    data = request.get_json() or {}
+    raw_salary = data.get('proposed_salary') if data.get('proposed_salary') is not None else data.get('base_salary')
+    if raw_salary is None:
+        return jsonify({'error': 'proposed_salary is required.'}), 400
+    try:
+        proposed_sal = Decimal(str(raw_salary))
+        if proposed_sal <= Decimal('0.00'):
+            return jsonify({'error': 'Proposed salary must be greater than zero.'}), 400
+    except Exception:
+        return jsonify({'error': 'Invalid numeric salary amount.'}), 400
+
+    reason = (data.get('reason') or 'Salary revision proposal').strip()
+    approval_req = ApprovalService.create_request(
+        company_id=company_id,
+        requester=current_user,
+        category=ApprovalCategory.SALARY_CHANGE.value,
+        entity_type='employee',
+        entity_id=emp.id,
+        title=f"Salary Revision Request: {emp.full_name} ({emp.employee_id_number})",
+        description=reason,
+        current_values={'base_salary': float(emp.base_salary or 0), 'currency': emp.currency},
+        proposed_values={'base_salary': float(proposed_sal), 'currency': data.get('currency') or emp.currency, 'reason': reason}
+    )
+
+    return jsonify({
+        'message': f"Salary revision request for '{emp.full_name}' submitted for authorization.",
+        'approval_request': {
+            'id': approval_req.id,
+            'status': approval_req.status,
+            'title': approval_req.title,
+            'category': approval_req.category,
+        }
+    }), 201
+
+
+@employees_bp.route('/<int:emp_id>/bank-details', methods=['GET', 'PUT'])
+@auth_required
+def manage_employee_bank_details(emp_id: int):
+    """
+    Encrypted banking credentials endpoint:
+    - GET: Strictly Accountant (`employee.bank.read`) or Employee own record. HR/Unprivileged Admin/Super Admin get 403.
+      Masked by default; pass `?reveal=true` to decrypt & log access.
+    - PUT: Accountant (`employee.bank.update`) updates directly (Fernet encrypted); Employee owner submits approval request.
+    """
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return jsonify({'error': 'Tenant privacy shield: Super Admin cannot access company banking details.'}), 403
+
+    company_id = current_user.primary_company_id
+    emp = Employee.query.filter_by(id=emp_id, company_id=company_id).first()
+    if not emp:
+        return jsonify({'error': 'Employee record not found.'}), 404
+
+    is_own = _is_own_employee(emp)
+
+    if request.method == 'GET':
+        can_read = is_own or (
+            current_user.role != UserRole.EMPLOYEE.value and current_user.has_permission('employee.bank.read')
+        )
+        if not can_read:
+            AuditService.log_event(
+                action="BANK_DETAILS_ACCESS_DENIED",
+                actor=current_user,
+                company_id=company_id,
+                entity_type="employee_bank_detail",
+                entity_id=emp.id,
+                outcome=AuditOutcome.DENIED.value,
+                error_category="FORBIDDEN_BANK_ACCESS",
+                details={'required_permission': 'employee.bank.read', 'user_role': current_user.role}
+            )
+            return jsonify({'error': 'Banking permission required: employee.bank.read.', 'code': 'FORBIDDEN'}), 403
+
+        bank = EmployeeBankDetail.query.filter_by(company_id=company_id, employee_id=emp.id).first()
+        reveal = request.args.get('reveal', 'false').lower() == 'true'
+        if reveal or not is_own:
+            AuditService.log_event(
+                action="BANK_DETAILS_ACCESSED",
+                actor=current_user,
+                company_id=company_id,
+                entity_type="employee_bank_detail",
+                entity_id=emp.id,
+                details={'revealed': reveal, 'employee_id_number': emp.employee_id_number}
+            )
+        return jsonify({'bank_details': bank.to_dict(include_unmasked=reveal) if bank else None}), 200
+
+    # PUT / update banking details
+    can_update = current_user.has_permission('employee.bank.update')
+    if not can_update and not is_own:
+        AuditService.log_event(
+            action="BANK_DETAILS_UPDATE_DENIED",
+            actor=current_user,
+            company_id=company_id,
+            entity_type="employee_bank_detail",
+            entity_id=emp.id,
+            outcome=AuditOutcome.DENIED.value,
+            error_category="FORBIDDEN_BANK_UPDATE",
+            details={'user_role': current_user.role}
+        )
+        return jsonify({'error': 'Permission denied: employee.bank.update required.'}), 403
+
+    data = request.get_json() or {}
+    holder = (data.get('account_holder_name') or emp.full_name).strip()
+    bank_name = (data.get('bank_name') or '').strip()
+    acct_num = (data.get('account_number') or '').strip()
+    ifsc = (data.get('routing_or_ifsc') or data.get('ifsc_code') or '').strip().upper()
+    acct_type = (data.get('account_type') or 'checking').strip().lower()
+    currency = (data.get('currency') or emp.currency or 'INR').strip().upper()
+
+    if not bank_name or not acct_num or len(acct_num) < 6 or not ifsc or len(ifsc) < 4:
+        return jsonify({'error': 'Valid bank_name, account_number (6+ chars), and routing_or_ifsc are required.'}), 400
+
+    if not can_update and is_own:
+        # Employee requests bank change -> goes through Four-Eyes Approval
+        req = ApprovalService.create_request(
+            company_id=company_id,
+            requester=current_user,
+            category=ApprovalCategory.EMPLOYEE_UPDATE.value,
+            entity_type='bank_detail',
+            entity_id=emp.id,
+            title=f"Bank Details Update Request: {emp.full_name}",
+            description=f"Self-service banking change to {bank_name} (XXXX{acct_num[-4:]})",
+            current_values={'masked_account': 'Updated request'},
+            proposed_values={
+                'account_holder_name': holder,
+                'bank_name': bank_name,
+                'account_number': acct_num,
+                'routing_or_ifsc': ifsc,
+                'account_type': acct_type,
+                'currency': currency,
+            }
+        )
+        return jsonify({'message': 'Bank details update submitted for approval.', 'approval_request_id': req.id}), 202
+
+    bank = EmployeeBankDetail.query.filter_by(company_id=company_id, employee_id=emp.id).first()
+    if not bank:
+        bank = EmployeeBankDetail(company_id=company_id, employee_id=emp.id)
+        db.session.add(bank)
+
+    bank.account_holder_name = holder
+    bank.bank_name = bank_name
+    bank.account_type = acct_type
+    bank.currency = currency
+    bank.is_verified = bool(data.get('is_verified', True))
+    bank.updated_by_id = current_user.id
+    bank.set_sensitive_fields(acct_num, ifsc)
+    db.session.commit()
+
+    AuditService.log_event(
+        action="BANK_DETAILS_UPDATED",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee_bank_detail",
+        entity_id=emp.id,
+        details={'bank_name': bank_name, 'account_last4': bank.account_last4}
+    )
+    return jsonify({'message': 'Encrypted bank details saved.', 'bank_details': bank.to_dict(include_unmasked=False)}), 200
+
+
+@employees_bp.route('/import', methods=['POST'])
+@hr_manager_required
+def import_employees_bulk():
+    """Bulk CSV employee import with duplicate detection, sanitization, validation, and Four-Eyes hold for HR."""
+    company_id = current_user.primary_company_id
+    is_hr = current_user.role == UserRole.HR_MANAGER.value
+    requires_approval = is_hr and ApprovalService.is_approval_required(company_id, ApprovalCategory.EMPLOYEE_CREATION.value)
+
+    rows = []
+    if 'file' in request.files:
+        f = request.files['file']
+        raw_text = f.read().decode('utf-8-sig', errors='replace')
+        reader = csv.DictReader(io.StringIO(raw_text))
+        rows = list(reader)
+    else:
+        payload = request.get_json() or {}
+        rows = payload.get('rows') or []
+
+    if not rows:
+        return jsonify({'error': 'No employee rows provided in CSV file or payload.'}), 400
+
+    dept_by_name = {d.name.lower(): d.id for d in Department.query.filter_by(company_id=company_id).all()}
+    existing_ids = {e.employee_id_number.upper() for e in Employee.query.filter_by(company_id=company_id).all()}
+    existing_emails = {e.email.lower() for e in Employee.query.filter_by(company_id=company_id).all()}
+
+    created_count = 0
+    pending_count = 0
+    skipped_count = 0
+    errors = []
+
+    for idx, row in enumerate(rows, start=1):
+        norm_row = {str(k).strip().lower().replace(' ', '_'): (str(v).strip() if v is not None else '') for k, v in row.items()}
+        emp_code = (norm_row.get('employee_id') or norm_row.get('employee_id_number') or '').upper()
+        first_name = norm_row.get('first_name') or ''
+        last_name = norm_row.get('last_name') or ''
+        full_name = norm_row.get('full_name') or ''
+        if full_name and not (first_name and last_name):
+            parts = full_name.split(' ', 1)
+            first_name = parts[0]
+            last_name = parts[1] if len(parts) > 1 else 'Staff'
+        email = normalize_email(norm_row.get('email') or norm_row.get('work_email'))
+        designation = norm_row.get('designation') or None
+        dept_name = (norm_row.get('department') or norm_row.get('department_name') or '').lower()
+        dept_id = dept_by_name.get(dept_name)
+
+        if not first_name or not email or '@' not in email:
+            errors.append({'row': idx, 'error': 'Missing valid full/first name or work email'})
+            skipped_count += 1
+            continue
+
+        if not emp_code:
+            emp_code = f"VRQ-{company_id:02d}-{Employee.query.filter_by(company_id=company_id).count() + created_count + 1:04d}"
+
+        if emp_code in existing_ids or email in existing_emails:
+            errors.append({'row': idx, 'error': f"Duplicate employee ID '{emp_code}' or email '{email}'"})
+            skipped_count += 1
+            continue
+
+        try:
+            jd_str = norm_row.get('joining_date') or date.today().isoformat()
+            jd = datetime.strptime(jd_str[:10], '%Y-%m-%d').date()
+        except ValueError:
+            jd = date.today()
+
+        emp = Employee(
+            company_id=company_id,
+            employee_id_number=emp_code,
+            first_name=first_name,
+            last_name=last_name or 'Staff',
+            email=email,
+            phone=norm_row.get('phone') or None,
+            designation=designation,
+            department_id=dept_id,
+            employment_status='pending_approval' if requires_approval else EmploymentStatus.ACTIVE.value,
+            is_approved=not requires_approval,
+            joining_date=jd,
+            base_salary=Decimal('0.00'),
+            currency=(norm_row.get('currency') or 'INR').upper()[:10],
+        )
+        db.session.add(emp)
+        db.session.flush()
+        existing_ids.add(emp_code)
+        existing_emails.add(email)
+
+        if requires_approval:
+            ApprovalService.create_request(
+                company_id=company_id,
+                requester=current_user,
+                category=ApprovalCategory.EMPLOYEE_CREATION.value,
+                entity_type='employee',
+                entity_id=emp.id,
+                title=f"Bulk Import Employee: {emp.full_name} ({emp_code})",
+                description='Bulk CSV import onboarding approval',
+                current_values={},
+                proposed_values={'first_name': emp.first_name, 'last_name': emp.last_name, 'email': emp.email, 'employee_id_number': emp_code}
+            )
+            pending_count += 1
+        created_count += 1
+
+    db.session.commit()
+    AuditService.log_event(
+        action="EMPLOYEE_BULK_IMPORT",
+        actor=current_user,
+        company_id=company_id,
+        entity_type="employee",
+        details={'created': created_count, 'pending_approval': pending_count, 'skipped': skipped_count}
+    )
+
+    return jsonify({
+        'message': f"Imported {created_count} employee(s) ({pending_count} pending approval, {skipped_count} skipped).",
+        'created_count': created_count,
+        'pending_approval_count': pending_count,
+        'skipped_count': skipped_count,
+        'errors': errors[:50]
+    }), 201

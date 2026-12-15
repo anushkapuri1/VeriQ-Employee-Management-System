@@ -18,7 +18,7 @@ import {
   Eye,
   AlertCircle
 } from 'lucide-react';
-import { payrollAPI, departmentsAPI } from '../services/api';
+import { payrollAPI, departmentsAPI, employeesAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
@@ -30,9 +30,11 @@ import EmptyState from '../components/ui/EmptyState';
 import { formatCurrency } from '../utils/currencyFormatters';
 
 export default function Payroll() {
-  const { user, isAdmin, isHR, isCompanyAdmin, isHRManager } = useAuth();
-  const canApprove = isCompanyAdmin || isAdmin;
-  const canManage = isCompanyAdmin || isHRManager || isHR || isAdmin;
+  const { user, hasPermission } = useAuth();
+  const canApprove = hasPermission('payroll.approve');
+  const canManage = hasPermission('payroll.process');
+  const canExport = hasPermission('payroll.export');
+  const canBank = hasPermission('employee.bank.read') || hasPermission('employee.bank.update');
   const toast = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,48 @@ export default function Payroll() {
 
   const [previewRecord, setPreviewRecord] = useState(null);
   const [generating, setGenerating] = useState(false);
+
+  // Encrypted Bank Details Vault Modal
+  const [bankRecordEmp, setBankRecordEmp] = useState(null);
+  const [bankDetails, setBankDetails] = useState(null);
+  const [bankRevealed, setBankRevealed] = useState(false);
+  const [bankForm, setBankForm] = useState({ account_holder_name: '', bank_name: '', account_number: '', routing_or_ifsc: '', account_type: 'checking' });
+  const [bankSaving, setBankSaving] = useState(false);
+
+  const openBankVault = async (rec, reveal = false) => {
+    setBankRecordEmp(rec);
+    setBankRevealed(reveal);
+    try {
+      const res = await employeesAPI.getBankDetails(rec.employee_id, reveal);
+      const b = res.data?.bank_details || null;
+      setBankDetails(b);
+      setBankForm({
+        account_holder_name: b?.account_holder_name || rec.employee_name || '',
+        bank_name: b?.bank_name || '',
+        account_number: b?.account_number || '',
+        routing_or_ifsc: b?.routing_or_ifsc || '',
+        account_type: b?.account_type || 'checking',
+      });
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Restricted: Accountant bank permission required.');
+      setBankRecordEmp(null);
+    }
+  };
+
+  const handleSaveBankDetails = async (e) => {
+    e.preventDefault();
+    if (!bankRecordEmp) return;
+    try {
+      setBankSaving(true);
+      await employeesAPI.updateBankDetails(bankRecordEmp.employee_id, bankForm);
+      toast.success('Encrypted bank details saved.');
+      await openBankVault(bankRecordEmp, false);
+    } catch (err) {
+      toast.error(err.formattedMessage || 'Failed to save bank details.');
+    } finally {
+      setBankSaving(false);
+    }
+  };
 
   // Load periods
   const loadPeriods = async () => {
@@ -330,6 +374,19 @@ export default function Payroll() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {canExport && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                const url = `${payrollAPI.exportCsvUrl}${selectedPeriod ? `?period_id=${selectedPeriod.id}` : ''}`;
+                window.location.href = url;
+              }}
+              className="flex items-center gap-2 text-sm"
+            >
+              <Download className="w-4 h-4" />
+              Export Payroll CSV
+            </Button>
+          )}
           {canManage && (
             <Button
               variant="outline"
@@ -341,15 +398,17 @@ export default function Payroll() {
             </Button>
           )}
 
-          <Button
-            variant="primary"
-            onClick={handleGenerateRecords}
-            disabled={generating || !selectedPeriod}
-            className="flex items-center gap-2 text-sm"
-          >
-            <RefreshCw className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
-            {generating ? 'Calculating...' : 'Generate Period Payroll'}
-          </Button>
+          {canManage && (
+            <Button
+              variant="primary"
+              onClick={handleGenerateRecords}
+              disabled={generating || !selectedPeriod}
+              className="flex items-center gap-2 text-sm"
+            >
+              <RefreshCw className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
+              {generating ? 'Calculating...' : 'Generate Period Payroll'}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -621,6 +680,15 @@ export default function Payroll() {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
+                        {canBank && (
+                          <button
+                            onClick={() => openBankVault(r, false)}
+                            title="Encrypted Bank Account"
+                            className="p-1.5 rounded hover:bg-plum-700 text-cyan-300 hover:text-cyan-200"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                          </button>
+                        )}
 
                         {['draft', 'calculated'].includes(r.status?.toLowerCase()) && (
                           <>
@@ -963,6 +1031,67 @@ export default function Payroll() {
                 </Button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Encrypted Bank Details Vault */}
+      {bankRecordEmp && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-plum-900 border border-plum-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-plum-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-sand flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-lime" />
+                  Encrypted Settlement Bank Details
+                </h3>
+                <p className="text-xs text-sand-muted">{bankRecordEmp.employee_name} ({bankRecordEmp.employee_code})</p>
+              </div>
+              <button onClick={() => setBankRecordEmp(null)} className="text-sand-muted hover:text-sand"><X className="w-5 h-5" /></button>
+            </div>
+
+            {bankDetails && (
+              <div className="p-3.5 rounded-xl bg-plum-950/70 border border-plum-800 text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-sand-muted">Bank:</span>
+                  <span className="font-bold text-sand">{bankDetails.bank_name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-sand-muted">Account #:</span>
+                  <span className="font-mono font-bold text-lime">
+                    {bankRevealed && bankDetails.account_number ? bankDetails.account_number : bankDetails.account_number_masked}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-sand-muted">Routing / IFSC:</span>
+                  <span className="font-mono text-sand">
+                    {bankRevealed && bankDetails.routing_or_ifsc ? bankDetails.routing_or_ifsc : bankDetails.routing_or_ifsc_masked}
+                  </span>
+                </div>
+                {!bankRevealed && (
+                  <button
+                    type="button"
+                    onClick={() => openBankVault(bankRecordEmp, true)}
+                    className="mt-1 text-[11px] font-bold text-cyan-300 hover:underline"
+                  >
+                    Reveal Decrypted Account (Logged in Audit Trail)
+                  </button>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveBankDetails} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input required value={bankForm.account_holder_name} onChange={(e) => setBankForm({ ...bankForm, account_holder_name: e.target.value })} placeholder="Account Holder Name" className="px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand" />
+                <input required value={bankForm.bank_name} onChange={(e) => setBankForm({ ...bankForm, bank_name: e.target.value })} placeholder="Bank Name" className="px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand" />
+                <input required value={bankForm.account_number} onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })} placeholder="New Account Number" className="px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand font-mono" />
+                <input required value={bankForm.routing_or_ifsc} onChange={(e) => setBankForm({ ...bankForm, routing_or_ifsc: e.target.value })} placeholder="IFSC / Routing Code" className="px-3 py-2 rounded-lg bg-plum-950 border border-plum-700 text-sand font-mono" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setBankRecordEmp(null)}>Close</Button>
+                <Button type="submit" variant="primary" size="sm" disabled={bankSaving}>{bankSaving ? 'Encrypting...' : 'Save Encrypted Bank Details'}</Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

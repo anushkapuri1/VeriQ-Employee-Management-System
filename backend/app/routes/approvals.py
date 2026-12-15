@@ -10,6 +10,24 @@ from app.utils.decorators import auth_required, company_admin_required, hr_manag
 
 approvals_bp = Blueprint('approvals', __name__, url_prefix='/api/approvals')
 
+def _sanitize_approval_payload(req_dict):
+    """Redacts raw banking numbers and unauthorized current salary figures for non-financial reviewers."""
+    can_salary = current_user.has_permission('employee.salary.read') or current_user.has_permission('approvals.decide')
+    for bucket in ('current_values', 'proposed_values'):
+        vals = req_dict.get(bucket)
+        if not isinstance(vals, dict):
+            continue
+        cleaned = dict(vals)
+        for k in ('account_number', 'routing_or_ifsc', 'ifsc', 'routing_number'):
+            if k in cleaned and cleaned[k]:
+                v = str(cleaned[k])
+                cleaned[k] = f"XXXX{v[-4:]}" if len(v) >= 4 else "XXXX"
+        if bucket == 'current_values' and not can_salary and 'base_salary' in cleaned:
+            cleaned['base_salary'] = 'Restricted'
+        req_dict[bucket] = cleaned
+    return req_dict
+
+
 @approvals_bp.route('', methods=['GET'])
 @hr_manager_required
 def list_approvals():
@@ -47,7 +65,7 @@ def list_approvals():
     items = query.order_by(ApprovalRequest.created_at.desc()).offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
-        'requests': [req.to_dict() for req in items],
+        'requests': [_sanitize_approval_payload(req.to_dict()) for req in items],
         'total': total,
         'page': page,
         'per_page': per_page
@@ -63,7 +81,7 @@ def get_approval_detail(request_id: int):
     if not req or req.company_id != company_id:
         return jsonify({'error': 'Approval request not found.'}), 404
 
-    return jsonify({'request': req.to_dict()}), 200
+    return jsonify({'request': _sanitize_approval_payload(req.to_dict())}), 200
 
 
 @approvals_bp.route('/<int:request_id>/approve', methods=['POST'])

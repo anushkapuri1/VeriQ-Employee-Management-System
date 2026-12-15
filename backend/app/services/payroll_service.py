@@ -30,7 +30,7 @@ class PayrollService:
         if not period:
             return {'success': False, 'message': 'Payroll period not found.'}
 
-        if period.status in [PayrollStatus.APPROVED.value, PayrollStatus.FINALIZED.value]:
+        if period.status in [PayrollStatus.APPROVED.value, PayrollStatus.PROCESSED.value, PayrollStatus.FINALIZED.value]:
             return {'success': False, 'message': f'Cannot recalculate payroll in {period.status} status.'}
 
         company_id = period.company_id
@@ -146,7 +146,8 @@ class PayrollService:
             PayrollStatus.DRAFT.value: [PayrollStatus.CALCULATED.value, PayrollStatus.REVIEW.value, PayrollStatus.APPROVED.value],
             PayrollStatus.CALCULATED.value: [PayrollStatus.REVIEW.value, PayrollStatus.APPROVED.value, PayrollStatus.DRAFT.value],
             PayrollStatus.REVIEW.value: [PayrollStatus.APPROVED.value, PayrollStatus.CALCULATED.value],
-            PayrollStatus.APPROVED.value: [PayrollStatus.FINALIZED.value, PayrollStatus.REVIEW.value],
+            PayrollStatus.APPROVED.value: [PayrollStatus.PROCESSED.value, PayrollStatus.FINALIZED.value, PayrollStatus.REVIEW.value],
+            PayrollStatus.PROCESSED.value: [PayrollStatus.FINALIZED.value],
             PayrollStatus.FINALIZED.value: []  # Finalized is immutable
         }
 
@@ -239,7 +240,7 @@ class PayrollService:
             payment_method=method or "Bank Transfer",
             payment_status=status,
             transaction_reference=reference,
-            payment_date=now if status == PaymentStatus.PAID.value else None,
+            payment_date=now if status in (PaymentStatus.PAID.value, PaymentStatus.CONFIRMED.value) else None,
             recorded_by_id=user.id if user else None,
             notes=notes,
             created_at=now

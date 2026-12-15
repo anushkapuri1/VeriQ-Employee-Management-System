@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from decimal import Decimal
 from app.models.base import db
 from app.models.enums import UserRole, ApprovalStatus, ApprovalCategory, EmploymentStatus, AuditOutcome
 from app.models.approval import ApprovalRequest, ApprovalRequestHistory, ApprovalPolicy
 from app.models.employee import Employee
+from app.models.financial import EmployeeSalaryRecord, EmployeeBankDetail
 from app.models.department import Department
 from app.models.notification import Notification
 from app.models.user import User
@@ -48,21 +49,32 @@ class ApprovalService:
         )
         db.session.add(hist)
 
-        # Notify company admins
+        # Notify company admins and owners
         from app.models.company import CompanyMembership
-        admins = CompanyMembership.query.filter_by(
-            company_id=company_id,
-            role=UserRole.COMPANY_ADMIN.value,
-            is_active=True
+        admins = CompanyMembership.query.filter(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.role.in_([UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value]),
+            CompanyMembership.is_active == True
         ).all()
         for a in admins:
             notif = Notification(
                 user_id=a.user_id,
-                title="Action Required: HR Change Approval",
+                title="Action Required: Change Approval",
                 message=f"{requester.full_name} submitted a request: '{title}'.",
                 type="info"
             )
             db.session.add(notif)
+
+        # Redact raw banking credentials before writing audit history
+        def _redact_fin(d):
+            if not isinstance(d, dict):
+                return d
+            clean = dict(d)
+            for k in ('account_number', 'routing_or_ifsc', 'ifsc', 'routing_number'):
+                if k in clean and clean[k]:
+                    v = str(clean[k])
+                    clean[k] = f"XXXX{v[-4:]}" if len(v) >= 4 else "XXXX"
+            return clean
 
         # Company Audit Trail logging
         AuditService.log_event(
@@ -76,8 +88,8 @@ class ApprovalService:
                 'approval_request_id': req.id,
                 'category': category,
                 'title': title,
-                'proposed_values': proposed_values,
-                'current_values': current_values
+                'proposed_values': _redact_fin(proposed_values),
+                'current_values': _redact_fin(current_values)
             }
         )
 
@@ -139,7 +151,20 @@ class ApprovalService:
                         emp.employment_status = proposed.get('employment_status') or proposed.get('status')
                     if 'base_salary' in proposed or 'salary' in proposed:
                         val = proposed.get('base_salary') if proposed.get('base_salary') is not None else proposed.get('salary')
-                        emp.base_salary = Decimal(str(val))
+                        new_sal = Decimal(str(val))
+                        emp.base_salary = new_sal
+                        EmployeeSalaryRecord.query.filter_by(company_id=req.company_id, employee_id=emp.id, is_current=True).update({'is_current': False})
+                        db.session.add(EmployeeSalaryRecord(
+                            company_id=req.company_id,
+                            employee_id=emp.id,
+                            base_salary=new_sal,
+                            currency=proposed.get('currency') or emp.currency or 'INR',
+                            effective_from=date.today(),
+                            is_current=True,
+                            approval_request_id=req.id,
+                            approved_by_id=reviewer.id,
+                            notes=review_notes or 'Approved salary change'
+                        ))
                     if 'currency' in proposed:
                         emp.currency = proposed['currency']
                     if 'designation' in proposed:
@@ -155,6 +180,22 @@ class ApprovalService:
                         cf.update(proposed['custom_fields'])
                         emp.custom_fields_json = cf
                     emp.updated_at = now
+            elif req.entity_type == 'bank_detail':
+                emp = Employee.query.filter_by(id=req.entity_id, company_id=req.company_id).first()
+                if not emp:
+                    return {'success': False, 'message': 'Target employee record not found.', 'code': 404}
+                bank = EmployeeBankDetail.query.filter_by(company_id=req.company_id, employee_id=emp.id).first()
+                if not bank:
+                    bank = EmployeeBankDetail(company_id=req.company_id, employee_id=emp.id)
+                    db.session.add(bank)
+                bank.account_holder_name = proposed.get('account_holder_name') or emp.full_name
+                bank.bank_name = proposed.get('bank_name') or bank.bank_name or 'Primary Bank'
+                bank.account_type = proposed.get('account_type') or 'checking'
+                bank.currency = proposed.get('currency') or emp.currency or 'INR'
+                bank.is_verified = True
+                bank.updated_by_id = reviewer.id
+                if proposed.get('account_number') and proposed.get('routing_or_ifsc'):
+                    bank.set_sensitive_fields(proposed['account_number'], proposed['routing_or_ifsc'])
 
             req.status = ApprovalStatus.APPROVED.value
             req.reviewer_id = reviewer.id

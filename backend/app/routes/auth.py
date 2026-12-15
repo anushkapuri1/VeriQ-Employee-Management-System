@@ -493,6 +493,8 @@ def create_invitation():
         'employee': UserRole.EMPLOYEE.value,
         'hr_manager': UserRole.HR_MANAGER.value,
         'hr': UserRole.HR_MANAGER.value,
+        'accountant': UserRole.ACCOUNTANT.value,
+        'finance_manager': UserRole.ACCOUNTANT.value,
         'admin': UserRole.COMPANY_ADMIN.value,
         'company_admin': UserRole.COMPANY_ADMIN.value,
         'company_owner': UserRole.COMPANY_OWNER.value,
@@ -518,7 +520,7 @@ def create_invitation():
         if role != UserRole.EMPLOYEE.value:
             return jsonify({'error': 'HR Managers can only invite Employees.'}), 403
     elif current_user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value):
-        if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
+        if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.ACCOUNTANT.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
             return jsonify({'error': f"Invalid invitation role '{role}'."}), 400
     else:
         return jsonify({'error': 'Unauthorized to invite users.'}), 403
@@ -815,6 +817,8 @@ def update_user_role(user_id: int):
     role_map = {
         'employee': UserRole.EMPLOYEE.value,
         'hr_manager': UserRole.HR_MANAGER.value,
+        'accountant': UserRole.ACCOUNTANT.value,
+        'finance_manager': UserRole.ACCOUNTANT.value,
         'admin': UserRole.COMPANY_ADMIN.value,
         'company_admin': UserRole.COMPANY_ADMIN.value,
         'company_owner': UserRole.COMPANY_OWNER.value,
@@ -823,7 +827,7 @@ def update_user_role(user_id: int):
     }
     role = role_map.get(raw_role, raw_role.upper())
 
-    if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
+    if role not in [UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value, UserRole.HR_MANAGER.value, UserRole.ACCOUNTANT.value, UserRole.EMPLOYEE.value, UserRole.CUSTOM.value]:
         return jsonify({'error': f"Invalid role '{raw_role}'."}), 400
 
     membership.role = role

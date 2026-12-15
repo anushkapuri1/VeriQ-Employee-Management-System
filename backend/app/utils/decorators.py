@@ -1,7 +1,7 @@
 from functools import wraps
 from flask import jsonify, request
 from flask_login import current_user
-from app.models.enums import UserRole, AuditOutcome
+from app.models.enums import UserRole, AuditOutcome, CompanyStatus
 from app.services.audit_service import AuditService
 
 
@@ -20,6 +20,23 @@ def auth_required(f):
 
         if not current_user.is_active:
             return jsonify({'error': 'Account is inactive. Please contact your company administrator.', 'code': 'ACCOUNT_INACTIVE'}), 403
+
+        if current_user.role != UserRole.SUPER_ADMIN.value:
+            comp = current_user.primary_company
+            if comp and comp.status == CompanyStatus.SUSPENDED.value:
+                if request.path not in ('/api/auth/logout', '/api/auth/me'):
+                    AuditService.log_event(
+                        action="COMPANY_SUSPENDED_ACCESS_BLOCKED",
+                        actor=current_user,
+                        company_id=comp.id,
+                        outcome=AuditOutcome.DENIED.value,
+                        error_category="COMPANY_SUSPENDED",
+                        details={'path': request.path}
+                    )
+                    return jsonify({
+                        'error': 'Your organization workspace is currently suspended. Protected operations are disabled.',
+                        'code': 'COMPANY_SUSPENDED'
+                    }), 403
 
         return f(*args, **kwargs)
     return decorated
@@ -102,6 +119,7 @@ def employee_required(f):
             UserRole.COMPANY_ADMIN.value,
             UserRole.COMPANY_OWNER.value,
             UserRole.HR_MANAGER.value,
+            UserRole.ACCOUNTANT.value,
             UserRole.EMPLOYEE.value,
             UserRole.CUSTOM.value,
         ]
@@ -109,6 +127,11 @@ def employee_required(f):
             return jsonify({'error': 'Employee access required.', 'code': 'FORBIDDEN'}), 403
         return f(*args, **kwargs)
     return decorated
+
+
+def accountant_or_financial_required(permission_code: str = 'payroll.read'):
+    """Restricts sensitive salary, bank, and payroll endpoints to Accountant or explicitly authorized users."""
+    return permission_required(permission_code)
 
 
 def super_admin_required(f):

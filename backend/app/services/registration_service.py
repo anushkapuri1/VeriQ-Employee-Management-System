@@ -59,7 +59,7 @@ PROPOSED_SYSTEM_ROLE_MAP = {
     'hr_manager': UserRole.HR_MANAGER.value,
     'department_head': UserRole.CUSTOM.value,
     'team_leader': UserRole.CUSTOM.value,
-    'finance_manager': UserRole.CUSTOM.value,
+    'finance_manager': UserRole.ACCOUNTANT.value,
     'it_admin': UserRole.CUSTOM.value,
     'recruitment_manager': UserRole.CUSTOM.value,
     'auditor': UserRole.CUSTOM.value,

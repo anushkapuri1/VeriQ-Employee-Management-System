@@ -91,13 +91,19 @@ export const employeesAPI = {
   getTrustProfile: (id) => api.get(`/employees/${id}/trust-profile`),
   getMyTrustProfile: () => api.get('/employees/me/trust-profile'),
   offboard: (id, data) => api.post(`/employees/${id}/offboard`, data),
+  getSalary: (id) => api.get(`/employees/${id}/salary`),
+  submitSalaryRevision: (id, data) => api.post(`/employees/${id}/salary-revision-request`, data),
+  getBankDetails: (id, reveal = false) => api.get(`/employees/${id}/bank-details`, { params: { reveal } }),
+  updateBankDetails: (id, data) => api.put(`/employees/${id}/bank-details`, data),
   getDocuments: (id) => api.get(`/employees/${id}/documents`),
   uploadDocument: (id, formData) => api.post(`/employees/${id}/documents`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),
   deleteDocument: (id, docId) => api.delete(`/employees/${id}/documents/${docId}`),
   exportCsvUrl: '/api/employees/export/csv',
-  importCsv: () => Promise.reject(new Error('Import disabled: manual entry only.')),
+  importCsv: (formData) => api.post('/employees/import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
 };
 
 export const departmentsAPI = {
@@ -186,9 +192,13 @@ export const payrollAPI = {
   updateRecord: (id, data) => api.put(`/payroll/entries/${id}`, data),
   deleteRecord: (id) => api.delete(`/payroll/entries/${id}`),
   confirmPayment: (id, data) => api.post(`/payroll/entries/${id}/payment`, {
-    status: 'paid',
+    status: data.status || 'payment_confirmed',
     reference: data.payment_reference,
   }),
+  getStructures: () => api.get('/payroll/structures'),
+  createStructure: (data) => api.post('/payroll/structures', data),
+  getMySalary: () => api.get('/payroll/my-salary'),
+  exportCsvUrl: '/api/payroll/export/csv',
   downloadPayslipUrl: (id) => `/api/payroll/payslips/${id}`,
 };
 
@@ -306,6 +316,8 @@ export const rolesAPI = {
   assignRole: (data) => api.post('/roles/assign', data),
   getAssignmentRequests: (params) => api.get('/roles/assignment-requests', { params }),
   decideAssignmentRequest: (id, data) => api.post(`/roles/assignment-requests/${id}/decide`, data),
+  getUserPermissions: (userId) => api.get(`/roles/user-permissions/${userId}`),
+  updateUserPermissions: (userId, data) => api.put(`/roles/user-permissions/${userId}`, data),
 };
 
 export const workspaceAPI = {

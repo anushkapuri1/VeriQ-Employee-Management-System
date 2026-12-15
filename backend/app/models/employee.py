@@ -86,7 +86,7 @@ class Employee(db.Model):
     def status(self, val):
         self.employment_status = val
 
-    def to_dict(self):
+    def to_dict(self, include_financial: bool = False):
         return {
             'id': self.id,
             'company_id': self.company_id,
@@ -114,12 +114,13 @@ class Employee(db.Model):
             'is_approved': self.is_approved,
             'is_archived': self.is_archived,
             'joining_date': self.joining_date.isoformat() if self.joining_date else None,
-            'base_salary': float(self.base_salary) if self.base_salary is not None else 0.0,
+            'base_salary': float(self.base_salary) if (include_financial and self.base_salary is not None) else None,
+            'salary_restricted': not include_financial,
             'currency': self.currency,
             'resignation_date': self.resignation_date.isoformat() if self.resignation_date else None,
             'offboarding_date': self.offboarding_date.isoformat() if self.offboarding_date else None,
             'offboarding_reason': self.offboarding_reason,
-            'final_settlement_amount': float(self.final_settlement_amount) if self.final_settlement_amount is not None else None,
+            'final_settlement_amount': float(self.final_settlement_amount) if (include_financial and self.final_settlement_amount is not None) else None,
             'final_settlement_status': self.final_settlement_status,
             'custom_fields': self.custom_fields_json or {},
             'created_at': self.created_at.isoformat() if self.created_at else None,

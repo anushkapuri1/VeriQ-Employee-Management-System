@@ -64,3 +64,33 @@ class RolePermission(db.Model):
     permission_id = db.Column(db.Integer, db.ForeignKey('permissions.id', ondelete='CASCADE'), nullable=False, index=True)
 
     permission = db.relationship('Permission')
+
+
+class UserPermission(db.Model):
+    """Explicit per-user permission grants/revocations within a company (e.g. granting financial access explicitly)."""
+    __tablename__ = 'user_permissions'
+    __table_args__ = (
+        db.UniqueConstraint('company_id', 'user_id', 'permission_id', name='uq_company_user_permission'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey('companies.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    permission_id = db.Column(db.Integer, db.ForeignKey('permissions.id', ondelete='CASCADE'), nullable=False, index=True)
+    granted = db.Column(db.Boolean, default=True, nullable=False)
+    granted_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    permission = db.relationship('Permission')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'company_id': self.company_id,
+            'user_id': self.user_id,
+            'permission_code': self.permission.code if self.permission else None,
+            'permission_name': self.permission.name if self.permission else None,
+            'granted': self.granted,
+            'granted_by_id': self.granted_by_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }

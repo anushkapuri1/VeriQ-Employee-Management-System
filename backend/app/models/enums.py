@@ -5,6 +5,7 @@ class UserRole(str, enum.Enum):
     COMPANY_OWNER = "COMPANY_OWNER"
     COMPANY_ADMIN = "COMPANY_ADMIN"
     HR_MANAGER = "HR_MANAGER"
+    ACCOUNTANT = "ACCOUNTANT"
     EMPLOYEE = "EMPLOYEE"
     CUSTOM = "CUSTOM"
 
@@ -64,11 +65,14 @@ class PayrollStatus(str, enum.Enum):
     CALCULATED = "calculated"
     REVIEW = "review"
     APPROVED = "approved"
+    PROCESSED = "processed"
     FINALIZED = "finalized"
 
 class PaymentStatus(str, enum.Enum):
     UNPAID = "unpaid"
     PROCESSING = "processing"
+    INITIATED = "payment_initiated"
+    CONFIRMED = "payment_confirmed"
     PAID = "paid"
     FAILED = "failed"
 

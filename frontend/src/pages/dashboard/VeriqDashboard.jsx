@@ -70,7 +70,8 @@ export default function VeriqDashboard({
   const [searchQuery, setSearchQuery] = useState('');
   const [trustProfileEmpId, setTrustProfileEmpId] = useState(null);
   const [industryDash, setIndustryDash] = useState(null);
-  const { industryConfig } = useAuth();
+  const { industryConfig, hasPermission } = useAuth();
+  const canReadPayroll = hasPermission('payroll.read') || hasPermission('payroll.view');
 
   useEffect(() => {
     industryAPI.getDashboardMetrics()
@@ -78,43 +79,25 @@ export default function VeriqDashboard({
       .catch(() => {});
   }, []);
 
-  // Metrics from Backend
+  // Metrics from Backend (Zero fabricated numbers — real empty states when zero)
   const totalEmployees = summary?.headcount?.total ?? summary?.total_employees ?? recentEmployees.length;
-  const activeEmployees = summary?.headcount?.active ?? summary?.active_employees ?? recentEmployees.filter(e => e.employment_status === 'Active' || e.employment_status === 'ACTIVE').length;
-  const overallScore = Math.round(summary?.quality?.record_validity_rate ?? summary?.quality_score ?? 96);
-  const totalChecks = validationStats?.total_checks ?? (summary?.quality?.total_runs ? summary.quality.total_runs * 14 : 14);
+  const activeEmployees = summary?.headcount?.active ?? summary?.active_employees ?? recentEmployees.filter(e => e.employment_status === 'Active' || e.employment_status === 'ACTIVE' || e.employment_status === 'active').length;
+  const overallScore = Math.round(summary?.quality?.record_validity_rate ?? summary?.quality_score ?? 0);
+  const totalChecks = validationStats?.total_checks ?? (summary?.quality?.total_runs ? summary.quality.total_runs * 15 : 0);
   const passRate = validationStats?.passed_checks != null && validationStats?.total_checks
     ? Math.round((validationStats.passed_checks / validationStats.total_checks) * 100)
-    : Math.round(summary?.quality?.check_pass_rate ?? 98.4);
+    : Math.round(summary?.quality?.check_pass_rate ?? 0);
 
+  const payrollRestricted = !canReadPayroll || Boolean(summary?.payroll?.restricted);
   const totalPayrollAmt = summary?.payroll?.total_annual_payroll_inr ?? summary?.payroll?.total_gross_disbursed ?? 0;
-  const payrollSummary = totalPayrollAmt > 0
+  const payrollSummary = payrollRestricted
+    ? 'Protected'
+    : totalPayrollAmt > 0
     ? formatINR(totalPayrollAmt)
-    : '₹12,45,000';
+    : '₹0.00';
 
-  // Monthly Growth Chart Data (Use live reachTrend if present, else dynamic trajectory)
-  const defaultGrowth = [
-    { month: 'May', value: Math.max(totalEmployees - 8, 2), growth: '+8%' },
-    { month: 'Jun', value: Math.max(totalEmployees - 6, 4), growth: '+12%' },
-    { month: 'Jul', value: Math.max(totalEmployees - 4, 7), growth: '+18%' },
-    { month: 'Aug', value: Math.max(totalEmployees - 3, 10), growth: '+25%' },
-    { month: 'Sep', value: Math.max(totalEmployees - 1, 12), growth: '+14%' },
-    { month: 'Oct', value: totalEmployees, growth: '+20%' },
-  ];
-  const monthlyGrowthData = reachTrend && reachTrend.length > 0 ? reachTrend : defaultGrowth;
-
-  // User Activity Chart Data (Use live dailyActivity if present, else dynamic trajectory)
-  const defaultActivity = [
-    { month: 'May', active: 12, total: 18 },
-    { month: 'Jun', active: 18, total: 24 },
-    { month: 'Jul', active: 22, total: 30 },
-    { month: 'Aug', active: 28, total: 38 },
-    { month: 'Sep', active: 35, total: 44 },
-    { month: 'Oct', active: 42, total: 55 },
-  ];
-  const userActivityData = dailyActivity?.activity && dailyActivity.activity.length > 0
-    ? dailyActivity.activity
-    : defaultActivity;
+  const monthlyGrowthData = reachTrend || [];
+  const userActivityData = dailyActivity?.activity || [];
 
   const currentDateStr = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -308,19 +291,19 @@ export default function VeriqDashboard({
           </div>
         </div>
 
-        {/* Card 3: Revenue / Health (Soft Pale Mint #D5F7F2) */}
+        {/* Card 3: Financial / Payroll (Strictly hidden for non-financial roles) */}
         <div className="rounded-2xl p-5 bg-[#D5F7F2] dark:bg-[#112F36] border border-[#BCECE4] dark:border-[#174651] shadow-xs flex flex-col justify-between transition-transform hover:-translate-y-0.5">
           <span className="text-[13px] font-semibold text-[#0F3D48] dark:text-[#90E7DC] tracking-tight">
-            Revenue / Payroll
+            {payrollRestricted ? 'Financial Scope' : 'Payroll Register'}
           </span>
           <div className="my-2">
-            <span className="font-heading font-black text-3xl sm:text-4xl text-[#0A2930] dark:text-white tracking-tight">
+            <span className="font-heading font-black text-2xl sm:text-3xl text-[#0A2930] dark:text-white tracking-tight">
               {payrollSummary}
             </span>
           </div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-[#0F3D48] dark:text-[#90E7DC]">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Disbursement Verified</span>
+            <span>{payrollRestricted ? 'Accountant Role Required' : 'Calculated Company Ledger'}</span>
           </div>
         </div>
 

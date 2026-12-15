@@ -40,9 +40,23 @@ def get_reports_summary():
         DataDefect.status.in_([DefectStatus.OPEN.value, DefectStatus.IN_PROGRESS.value, DefectStatus.PENDING_REVIEW.value])
     ).count()
 
-    # Payroll totals
-    entries = PayrollEntry.query.filter_by(company_id=company_id).all()
-    total_payroll_disbursed = sum((e.gross_salary for e in entries), Decimal('0.00'))
+    # Payroll totals — STRICTLY restricted to roles with payroll.read permission
+    if current_user.has_permission('payroll.read'):
+        entries = PayrollEntry.query.filter_by(company_id=company_id).all()
+        total_payroll_disbursed = sum((e.gross_salary for e in entries), Decimal('0.00'))
+        payroll_data = {
+            'restricted': False,
+            'total_periods': PayrollPeriod.query.filter_by(company_id=company_id).count(),
+            'total_gross_disbursed': float(total_payroll_disbursed),
+            'total_annual_payroll_inr': float(total_payroll_disbursed)
+        }
+    else:
+        payroll_data = {
+            'restricted': True,
+            'total_periods': 0,
+            'total_gross_disbursed': None,
+            'total_annual_payroll_inr': None
+        }
 
     score = float(latest_run.record_validity_rate) if latest_run else 0.0
     pass_rate = float(latest_run.check_pass_rate) if latest_run else 0.0
@@ -58,11 +72,6 @@ def get_reports_summary():
         'check_pass_rate': pass_rate,
         'open_defects': open_defects,
         'total_runs': ValidationRun.query.filter_by(company_id=company_id).count()
-    }
-    payroll_data = {
-        'total_periods': PayrollPeriod.query.filter_by(company_id=company_id).count(),
-        'total_gross_disbursed': float(total_payroll_disbursed),
-        'total_annual_payroll_inr': float(total_payroll_disbursed)
     }
 
     return jsonify({
@@ -124,7 +133,7 @@ def get_reach_trend():
         count = Employee.query.filter_by(company_id=company_id).filter(
             Employee.created_at < m_end
         ).count()
-        months.append({'month': m_name, 'value': max(count, 1), 'growth': f'+{max(count * 5, 2)}%'})
+        months.append({'month': m_name, 'value': count, 'growth': f'+{count * 5}%' if count else '0%'})
 
     return jsonify({'trend': months}), 200
 
@@ -218,5 +227,25 @@ def get_industry_workforce_report():
         'leave_breakdown': {s: int(c) for s, c in leave_summary},
         'joining_exit': joining_exit,
         'skills_count': Skill.query.filter_by(company_id=company_id, is_active=True).count(),
+    }), 200
+
+
+@reports_bp.route('/payroll', methods=['GET'])
+@permission_required('payroll.read')
+def get_financial_payroll_report():
+    """Authorized financial & deduction breakdown report for Accountant / explicit payroll.read holders only."""
+    company_id = current_user.primary_company_id
+    periods = PayrollPeriod.query.filter_by(company_id=company_id).order_by(PayrollPeriod.id.desc()).all()
+    period_summaries = [p.to_dict() for p in periods]
+    total_gross = sum(p['total_gross'] for p in period_summaries)
+    total_net = sum(p['total_net'] for p in period_summaries)
+    return jsonify({
+        'periods': period_summaries,
+        'totals': {
+            'total_periods': len(period_summaries),
+            'total_gross': round(total_gross, 2),
+            'total_net': round(total_net, 2),
+            'total_deductions': round(max(0.0, total_gross - total_net), 2),
+        }
     }), 200
 

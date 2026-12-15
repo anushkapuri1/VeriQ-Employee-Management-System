@@ -57,13 +57,13 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
 
     if (isEmployee) {
       const empItems = [
-        { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-        { label: 'My Profile', path: '/my-profile', icon: User },
-        { label: 'Correction Requests', path: '/my-corrections', icon: ClipboardCheck },
-        { label: 'My Payslips', path: '/my-payslips', icon: DollarSign },
+        { label: 'My Portal', path: '/', icon: LayoutDashboard },
+        { label: 'My Profile & Docs', path: '/my-profile', icon: User },
+        { label: 'My Salary & Payslips', path: '/my-payslips', icon: DollarSign },
+        { label: 'My Requests', path: '/my-corrections', icon: ClipboardCheck },
       ];
       if (hasModule('attendance_leave')) {
-        empItems.push({ label: 'Attendance & Leaves', path: '/attendance', icon: CalendarClock });
+        empItems.push({ label: 'My Attendance & Leave', path: '/attendance', icon: CalendarClock });
       }
       if (hasModule('teams') || hasModule('work_allocation')) {
         empItems.push({ label: term.work_label || 'My Work & Teams', path: '/teams', icon: Layers });
@@ -74,10 +74,10 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
       return empItems;
     }
 
-    // Dynamic Workspace Sidebar for Company Owner, Company Admin, HR Manager & Custom Roles
+    // Dynamic Workspace Sidebar for Company Owner, Company Admin, HR Manager, Accountant & Custom Roles
     const items = [{ label: 'Overview', path: '/', icon: LayoutDashboard }];
 
-    if (hasPermission('employees.view')) {
+    if (hasPermission('employees.view') || hasPermission('employee.personal.read')) {
       items.push({ label: term.worker_label || 'Employees', path: '/employees', icon: Users });
     }
     if (hasPermission('departments.view')) {
@@ -108,8 +108,8 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobile
     if (hasModule('defects') && hasPermission('defects.manage')) {
       items.push({ label: 'Defects & Corrections', path: '/defects', icon: Activity });
     }
-    if (hasModule('payroll') && hasPermission('payroll.view')) {
-      items.push({ label: isHRManager ? 'Payroll Operations' : 'Payroll', path: '/payroll', icon: DollarSign });
+    if (hasModule('payroll') && (hasPermission('payroll.read') || hasPermission('payroll.view'))) {
+      items.push({ label: 'Payroll & Banking', path: '/payroll', icon: DollarSign });
     }
     if (hasModule('tqm') && hasPermission('tqm.manage')) {
       items.push({ label: 'TQM Studio', path: '/tqm', icon: Award });

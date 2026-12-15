@@ -96,7 +96,8 @@ def run_e2e_tests():
 
     # 6. VERIFY SUPER ADMIN PRIVACY SHIELD
     status, p_data, text = client.get("/payroll/periods")
-    print(f"[INFO] Super Admin access to tenant payroll periods status code: {status}")
+    assert status == 403, f"Super Admin should be blocked from tenant payroll periods, got {status}"
+    print(f"[PASS] Super Admin Privacy Shield blocked /payroll/periods with HTTP {status}")
 
     # LOGOUT SUPER ADMIN
     client.post("/auth/logout")
@@ -218,11 +219,27 @@ def run_e2e_tests():
     })
     assert status == 200, f"Approve salary failed: {status}"
 
-    # Verify updated employee salary
+    # Verify Company Admin (without explicit salary grant) sees redacted salary on general directory
     status, up_res, text = company_client.get(f"/employees/{verified_emp['id']}")
     updated_emp = up_res.get("employee", {})
-    assert float(updated_emp.get("base_salary")) == 950000.0, f"Employee salary not updated: {updated_emp.get('base_salary')}"
-    print("[PASS] Employee salary updated to INR 9,50,000 after Company Admin approval")
+    assert updated_emp.get("salary_restricted") is True and updated_emp.get("base_salary") is None, \
+        f"Company Admin without explicit salary permission should see restricted salary: {updated_emp}"
+
+    # Invite & onboard Accountant to verify authorized financial salary view
+    acct_email = f"accountant.{unique_suffix}@apexinnovations.io"
+    st_ai, ai_res, _ = company_client.post("/auth/invite", {"email": acct_email, "role": "ACCOUNTANT"})
+    assert st_ai == 201
+    acct_client = TestClient()
+    st_acc, _, _ = acct_client.post("/auth/accept-invitation", {
+        "token": ai_res.get("token"),
+        "password": "AcctPassword#2026!",
+        "full_name": "Apex Accountant"
+    })
+    assert st_acc in (200, 201)
+    st_sal, sal_res, sal_txt = acct_client.get(f"/employees/{verified_emp['id']}/salary")
+    assert st_sal == 200, f"Accountant salary read failed: {st_sal} {sal_txt}"
+    assert float(sal_res.get("base_salary")) == 950000.0, f"Employee salary not updated: {sal_res}"
+    print("[PASS] Accountant confirmed employee salary updated to INR 9,50,000 (while Admin stayed masked by default)")
 
     # 17. VERIFY AUDIT TRAIL RECORDED HR CHANGE EVENTS
     status, audit_res, text = company_client.get("/audit", params={"limit": 10})

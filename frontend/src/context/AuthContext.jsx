@@ -96,13 +96,11 @@ export function AuthProvider({ children }) {
     const isCompanyOwner = role === 'COMPANY_OWNER';
     const isCompanyAdmin = role === 'COMPANY_ADMIN' || isCompanyOwner;
     const isHRManager = role === 'HR_MANAGER';
+    const isAccountant = role === 'ACCOUNTANT';
     const isEmployee = role === 'EMPLOYEE';
     const isCustomRole = role === 'CUSTOM';
 
-    const hasPermission = (permCode) => {
-      if (isCompanyAdmin && !isSuperAdmin) return true;
-      return permissions.includes(permCode);
-    };
+    const hasPermission = (permCode) => permissions.includes(permCode);
 
     const hasModule = (moduleSlug) => {
       if (!industryConfig) return true;
@@ -117,6 +115,7 @@ export function AuthProvider({ children }) {
       isCompanyOwner,
       isCompanyAdmin,
       isHRManager,
+      isAccountant,
       isEmployee,
       isCustomRole,
       hasPermission,
@@ -125,10 +124,12 @@ export function AuthProvider({ children }) {
       isHR: isHRManager,
       canManageCompany: isCompanyAdmin || hasPermission('company.settings.manage'),
       canManageHR: isCompanyAdmin || isHRManager || hasPermission('employees.manage'),
-      canViewReports: isCompanyAdmin || isHRManager || hasPermission('reports.view'),
+      canViewReports: isCompanyAdmin || isHRManager || isAccountant || hasPermission('reports.view'),
       canRunValidation: isCompanyAdmin || isHRManager || hasPermission('validation.run'),
-      canApprovePayroll: isCompanyAdmin || hasPermission('payroll.approve'),
-      canProcessPayroll: isCompanyAdmin || isHRManager || hasPermission('payroll.process'),
+      canViewFinancial: isAccountant || hasPermission('employee.salary.read') || hasPermission('payroll.read'),
+      canManageBank: isAccountant || hasPermission('employee.bank.read') || hasPermission('employee.bank.update'),
+      canApprovePayroll: isAccountant || hasPermission('payroll.approve'),
+      canProcessPayroll: isAccountant || hasPermission('payroll.process'),
       canAccessSuperAdmin: isSuperAdmin,
     };
   }, [user, industryConfig]);

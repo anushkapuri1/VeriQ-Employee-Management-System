@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from flask_login import current_user
 from app.models.base import db
-from app.models.rbac import Permission, Role, RolePermission
+from app.models.rbac import Permission, Role, RolePermission, UserPermission
 from app.models.company import CompanyMembership
 from app.models.user import User
 from app.models.enums import UserRole, RegistrationStatus
@@ -271,3 +271,64 @@ def decide_role_assignment_request(req_id: int):
         }
     )
     return jsonify({'message': f'Role request {req_obj.status}.', 'request': req_obj.to_dict()}), 200
+
+
+@roles_bp.route('/user-permissions/<int:user_id>', methods=['GET', 'PUT'])
+@permission_required('roles.manage')
+def manage_user_explicit_permissions(user_id: int):
+    """Views or sets explicit per-user permission grants/revocations within the company."""
+    company_id = get_current_company_id()
+    membership = CompanyMembership.query.filter_by(user_id=user_id, company_id=company_id).first()
+    target_user = db.session.get(User, user_id)
+    if not membership or not target_user:
+        return jsonify({'error': 'User not found in your company.'}), 404
+
+    if request.method == 'GET':
+        overrides = UserPermission.query.filter_by(company_id=company_id, user_id=user_id).all()
+        return jsonify({
+            'user_id': user_id,
+            'effective_permissions': target_user.get_permissions(),
+            'overrides': [o.to_dict() for o in overrides],
+        }), 200
+
+    data = request.get_json() or {}
+    grants = data.get('grant') or []
+    revokes = data.get('revoke') or []
+    RBACService.ensure_permissions_seeded()
+    perm_by_code = {p.code: p for p in Permission.query.all()}
+
+    for code in grants:
+        p = perm_by_code.get(code)
+        if not p:
+            continue
+        ov = UserPermission.query.filter_by(company_id=company_id, user_id=user_id, permission_id=p.id).first()
+        if ov:
+            ov.granted = True
+            ov.granted_by_id = current_user.id
+        else:
+            db.session.add(UserPermission(company_id=company_id, user_id=user_id, permission_id=p.id, granted=True, granted_by_id=current_user.id))
+
+    for code in revokes:
+        p = perm_by_code.get(code)
+        if not p:
+            continue
+        ov = UserPermission.query.filter_by(company_id=company_id, user_id=user_id, permission_id=p.id).first()
+        if ov:
+            ov.granted = False
+            ov.granted_by_id = current_user.id
+        else:
+            db.session.add(UserPermission(company_id=company_id, user_id=user_id, permission_id=p.id, granted=False, granted_by_id=current_user.id))
+
+    db.session.commit()
+    AuditService.log_event(
+        action='USER_EXPLICIT_PERMISSIONS_UPDATED',
+        actor=current_user,
+        company_id=company_id,
+        entity_type='user',
+        entity_id=user_id,
+        details={'granted': grants, 'revoked': revokes}
+    )
+    return jsonify({
+        'message': 'Explicit permissions updated.',
+        'effective_permissions': target_user.get_permissions(),
+    }), 200
