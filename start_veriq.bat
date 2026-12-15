@@ -13,7 +13,7 @@ powershell -Command "if (Test-Path '..\pgsql_data\postmaster.pid') { $pidVal = G
 powershell -Command "$s = New-Object System.Net.Sockets.TcpClient; try { $s.Connect('127.0.0.1', 5432); Write-Host 'PostgreSQL is already running on port 5432.' } catch { Start-Process '..\pgsql_extracted\pgsql\bin\postgres.exe' -ArgumentList '-D', '..\pgsql_data' -WindowStyle Hidden; Start-Sleep -Seconds 2; Write-Host 'PostgreSQL started.' } finally { $s.Dispose() }"
 
 echo [2/3] Starting Flask Backend Server (Port 5000)...
-start "VeriQ Backend (Flask :5000)" cmd /k "cd /d "%~dp0backend" && set DATABASE_URL=postgresql://postgres:postgres@localhost:5432/veriq&& .\venv\Scripts\python.exe run.py"
+start "VeriQ Backend (Flask :5000)" cmd /k "cd /d "%~dp0backend" && if not defined DATABASE_URL set DATABASE_URL=postgresql://postgres@localhost:5432/veriq&& .\venv\Scripts\python.exe run.py"
 
 echo [3/3] Starting Vite Frontend Server (Port 5173)...
 start "VeriQ Frontend (Vite :5173)" cmd /k "cd /d "%~dp0frontend" && npm run dev -- --host"

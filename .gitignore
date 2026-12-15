@@ -59,8 +59,18 @@ frontend/.vite/
 .env.development.local
 .env.test.local
 .env.production.local
+.env.*
+!.env.example
 backend/.env
 frontend/.env
+*.pem
+*.key
+*.crt
+*.p12
+*.sql
+uploads/
+backend/instance/
+dev_emails.log
 
 # Never commit real secrets — use .env.example as template
 

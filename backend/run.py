@@ -42,7 +42,7 @@ def ensure_postgres_running():
                 chk.close()
 
 if not os.environ.get('DATABASE_URL'):
-    os.environ['DATABASE_URL'] = 'postgresql://postgres:postgres@localhost:5432/veriq'
+    os.environ['DATABASE_URL'] = 'postgresql://postgres@localhost:5432/veriq'
 
 ensure_postgres_running()
 

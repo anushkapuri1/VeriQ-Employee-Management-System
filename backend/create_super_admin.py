@@ -25,11 +25,14 @@ def validate_password(password):
 
 def main():
     parser = argparse.ArgumentParser(description="Provision or promote a Platform Super Admin for VeriQ.")
-    parser.add_argument('--email', default="superadmin@veriq.io", help="Super admin email address")
+    parser.add_argument('--email', default=os.environ.get('SUPER_ADMIN_EMAIL', 'superadmin@veriq.io'), help="Super admin email address")
     parser.add_argument('--name', default="Platform Super Admin", help="Full name")
-    parser.add_argument('--password', default="SuperAdmin@123", help="Strong password")
+    parser.add_argument('--password', default=os.environ.get('SUPER_ADMIN_PASSWORD'), help="Strong password (or set SUPER_ADMIN_PASSWORD env var)")
 
     args = parser.parse_args()
+    if not args.password:
+        print("Error: Provide --password or set SUPER_ADMIN_PASSWORD in environment.")
+        sys.exit(1)
     email = args.email.strip().lower()
 
     if not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):

@@ -27,11 +27,12 @@ def seed():
         WHERE id = 1;
     """, (now,))
 
-    print("Updating / Resetting User Anushka Goswami...")
-    anushka_pw_hash = hash_pw('Anushka@123')
+    print("Updating primary admin user...")
+    demo_pw = os.environ.get('SEED_DEMO_PASSWORD', 'ChangeMeOnFirstLogin#2026')
+    anushka_pw_hash = hash_pw(demo_pw)
     cur.execute("""
         UPDATE users
-        SET full_name = 'Anushka Goswami',
+        SET full_name = 'VeriQ Demo Admin',
             password_hash = %s,
             is_active = TRUE,
             is_email_verified = TRUE,
@@ -40,7 +41,7 @@ def seed():
             phone_country = 'IN',
             is_phone_verified = TRUE,
             updated_at = %s
-        WHERE email = 'goswamianushka28@gmail.com';
+        WHERE email = 'admin@veriq.demo';
     """, (anushka_pw_hash, now))
 
     # Ensure company_membership exists for Anushka

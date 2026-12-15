@@ -28,17 +28,8 @@ export default function RegisterSelection() {
   const [showSuperAdminModal, setShowSuperAdminModal] = useState(false);
   const [signingInSuperAdmin, setSigningInSuperAdmin] = useState(false);
 
-  const handleSuperAdminFastLogin = async () => {
-    try {
-      setSigningInSuperAdmin(true);
-      await login('superadmin@veriq.platform', 'PlatformAdmin#2026!');
-      toast.success('Authenticated as Platform Super Admin. Welcome to Platform Console.');
-      navigate('/super-admin');
-    } catch (err) {
-      toast.error(err.formattedMessage || 'Super Admin login failed');
-    } finally {
-      setSigningInSuperAdmin(false);
-    }
+  const handleSuperAdminFastLogin = () => {
+    navigate('/login?role=super_admin');
   };
 
   const options = [

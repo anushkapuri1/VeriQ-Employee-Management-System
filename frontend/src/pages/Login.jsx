@@ -22,13 +22,10 @@ export default function Login() {
   const emailParam = searchParams.get('email');
 
   useEffect(() => {
-    if (isSuperAdminMode) {
-      setEmail('superadmin@veriq.platform');
-      setPassword('PlatformAdmin#2026!');
-    } else if (emailParam) {
+    if (emailParam) {
       setEmail(emailParam);
     }
-  }, [isSuperAdminMode, emailParam]);
+  }, [emailParam]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

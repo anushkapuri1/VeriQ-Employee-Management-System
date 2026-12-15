@@ -40,8 +40,8 @@ def seed_showcase():
             address='Outer Ring Road, Bellandur, Bengaluru',
             official_email='contact@abctech.io',
             contact_number='+919876543210',
-            owner_name='Anushka Goswami',
-            owner_email='goswamianushka28@gmail.com',
+            owner_name='ABC Founder',
+            owner_email='owner@abctech.io',
             description='Enterprise Cloud, AI/ML & Full-Stack Software Solutions.',
             status=CompanyStatus.ACTIVE.value,
             email_verified_at=now,
@@ -51,11 +51,12 @@ def seed_showcase():
         db.session.add(it_comp)
         db.session.flush()
 
-        admin_u = User.query.filter_by(email='goswamianushka28@gmail.com').first()
+        demo_pw = os.environ.get('SEED_DEMO_PASSWORD', 'ChangeMeOnFirstLogin#2026')
+        admin_u = User.query.filter_by(email='admin@abctech.io').first()
         if not admin_u:
             admin_u = User(
-                email='goswamianushka28@gmail.com',
-                full_name='Anushka Goswami',
+                email='admin@abctech.io',
+                full_name='ABC IT Admin',
                 phone='+919811234567',
                 phone_country='IN',
                 role=UserRole.COMPANY_ADMIN.value,
@@ -63,7 +64,7 @@ def seed_showcase():
                 is_phone_verified=True,
                 is_active=True
             )
-            admin_u.set_password('Anushka@123')
+            admin_u.set_password(demo_pw)
             db.session.add(admin_u)
             db.session.flush()
 
