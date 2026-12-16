@@ -193,6 +193,7 @@ export default function RegisterUniversal({ initialMode }) {
 
   // Step 4 — Organization Information
   const [registrationType, setRegistrationType] = useState(urlMode === 'join_company' ? 'join_company' : 'new_company');
+  const [manualModeSelected, setManualModeSelected] = useState(false);
   // 4A — Register New Company
   const [companyName, setCompanyName] = useState('');
   const [companySize, setCompanySize] = useState('51-200');
@@ -899,8 +900,12 @@ export default function RegisterUniversal({ initialMode }) {
       }
     }
 
-    if (step === 2 && (selectedRoleKey === 'employee' || selectedRoleKey === 'hr_manager' || selectedRoleKey === 'other_custom') && !urlToken && verifiedInvite) {
-      setRegistrationType('join_company');
+    if (step === 2 && !manualModeSelected) {
+      if (urlMode === 'join_company' || verifiedInvite || selectedRoleKey !== 'company_owner') {
+        setRegistrationType('join_company');
+      } else {
+        setRegistrationType('new_company');
+      }
     }
     setStep((s) => Math.min(4, s + 1));
   };
@@ -1529,6 +1534,10 @@ export default function RegisterUniversal({ initialMode }) {
                     error={errors.selectedRoleKey}
                     onChange={(nextKey) => {
                       setSelectedRoleKey(nextKey);
+                      setManualModeSelected(false);
+                      if (urlMode !== 'join_company' && !verifiedInvite) {
+                        setRegistrationType(nextKey === 'company_owner' ? 'new_company' : 'join_company');
+                      }
                       if (nextKey !== 'other_custom' && selectedRoleKey === 'other_custom') {
                         setUserDesignation('');
                       }
@@ -1540,6 +1549,10 @@ export default function RegisterUniversal({ initialMode }) {
                     }}
                     onSelectCustom={(customText) => {
                       setSelectedRoleKey('other_custom');
+                      setManualModeSelected(false);
+                      if (urlMode !== 'join_company' && !verifiedInvite) {
+                        setRegistrationType('join_company');
+                      }
                       setUserDesignation(customText);
                       setErrors((prev) => ({
                         ...prev,
@@ -1698,7 +1711,10 @@ export default function RegisterUniversal({ initialMode }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => setRegistrationType('new_company')}
+                    onClick={() => {
+                      setRegistrationType('new_company');
+                      setManualModeSelected(true);
+                    }}
                     className={`p-3.5 rounded-2xl border text-left transition ${
                       registrationType === 'new_company'
                         ? 'bg-[#356AE6]/10 border-[#356AE6] ring-1 ring-[#356AE6]'
@@ -1716,7 +1732,10 @@ export default function RegisterUniversal({ initialMode }) {
 
                   <button
                     type="button"
-                    onClick={() => setRegistrationType('join_company')}
+                    onClick={() => {
+                      setRegistrationType('join_company');
+                      setManualModeSelected(true);
+                    }}
                     className={`p-3.5 rounded-2xl border text-left transition ${
                       registrationType === 'join_company'
                         ? 'bg-[#138A83]/10 border-[#138A83] ring-1 ring-[#138A83]'
@@ -1732,6 +1751,12 @@ export default function RegisterUniversal({ initialMode }) {
                     </p>
                   </button>
                 </div>
+
+                {registrationType === 'join_company' && selectedRoleKey !== 'company_owner' && (
+                  <div className="p-3 rounded-xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#138A83]/30 text-xs text-[#172554] dark:text-slate-200">
+                    Joining as <strong>{roleOptions.find((r) => r.value === selectedRoleKey)?.label || userDesignation || 'Staff Member'}</strong> — just enter your company invitation code or link below. Company details like <strong>Company Size</strong>, address, and PIN code are not required when joining an existing organization.
+                  </div>
+                )}
 
                 {registrationType === 'new_company' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
