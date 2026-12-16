@@ -11,6 +11,26 @@ export const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
  * - Rejects names with numbers
  * - Supports international accented names, hyphens, apostrophes
  */
+const PLACEHOLDER_NAME_WORDS = new Set([
+  'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
+  'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na',
+]);
+const KEYBOARD_MASH_RUNS = [
+  'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
+  'qwer', 'wert', 'erty', 'rtyu', 'tyui', 'yuio', 'uiop',
+  'zxcv', 'xcvb', 'cvbn', 'vbnm',
+];
+const VOWEL_RE = /[aeiouy\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/i;
+const CONSONANT_CLUSTER_RE = /[bcdfghjklmnpqrstvwxz]{5,}/i;
+
+export const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
+  'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com',
+  '10minutemail.com', 'trashmail.com', 'throwawaymail.com', 'sharklasers.com',
+  'getnada.com', 'temp-mail.org', 'dispostable.com', 'fakeinbox.com',
+  'maildrop.cc', 'mintemail.com', 'example.com', 'example.org', 'example.net',
+  'test.com', 'fake.com', 'invalid.com', 'localhost', 'domain.com', 'email.com',
+]);
+
 export function validateFullName(name) {
   if (!name || !name.trim()) {
     return { valid: false, message: 'Full name is required' };
@@ -45,12 +65,49 @@ export function validateFullName(name) {
     return { valid: false, message: 'Full name contains invalid special characters' };
   }
 
+  if (/(.)\1{2,}/i.test(normalized)) {
+    return { valid: false, message: 'Full name cannot contain 3 or more repeated identical characters' };
+  }
+
+  const words = normalized.split(' ').filter(Boolean);
+  let hasSubstantialWord = false;
+
+  for (const rawWord of words) {
+    const parts = rawWord.split(/[-'’\.·]/);
+    for (const part of parts) {
+      const core = part.trim();
+      if (!core) continue;
+      const lower = core.toLowerCase();
+      if (PLACEHOLDER_NAME_WORDS.has(lower)) {
+        return { valid: false, message: `'${core}' is not a valid personal name` };
+      }
+      if (KEYBOARD_MASH_RUNS.some((run) => lower.includes(run))) {
+        return { valid: false, message: `'${core}' does not look like a real name` };
+      }
+      if (core.length >= 2) {
+        hasSubstantialWord = true;
+      }
+      if (core.length >= 3) {
+        if (!VOWEL_RE.test(core)) {
+          return { valid: false, message: `Please enter a valid full name — '${core}' does not look like a real name` };
+        }
+        if (CONSONANT_CLUSTER_RE.test(core)) {
+          return { valid: false, message: `Please enter a valid full name — '${core}' contains an invalid consonant sequence` };
+        }
+      }
+    }
+  }
+
+  if (!hasSubstantialWord) {
+    return { valid: false, message: 'Please enter your complete first and last name (not initials only)' };
+  }
+
   return { valid: true, message: '', normalized };
 }
 
 /**
  * Validates Email Address:
- * - Syntax, length, domain format
+ * - Syntax, length, dot/hyphen structure, disposable/fake domain check
  */
 export function validateEmail(email) {
   if (!email || !email.trim()) {
@@ -66,7 +123,19 @@ export function validateEmail(email) {
   if (!EMAIL_REGEX.test(clean)) {
     return { valid: false, message: 'Please enter a valid work email address (e.g. name@company.com)' };
   }
-  return { valid: true, message: '', normalized: clean.toLowerCase() };
+  const lower = clean.toLowerCase();
+  const [local, domain] = lower.split('@');
+  if (local.includes('..') || domain.includes('..') || local.startsWith('.') || local.endsWith('.')) {
+    return { valid: false, message: 'Email address contains invalid consecutive or leading/trailing dots' };
+  }
+  const domainLabels = domain.split('.');
+  if (domainLabels.some((lbl) => !lbl || lbl.startsWith('-') || lbl.endsWith('-'))) {
+    return { valid: false, message: `Invalid email domain format '${domain}'` };
+  }
+  if (DISPOSABLE_OR_FAKE_DOMAINS.has(domain)) {
+    return { valid: false, message: `Disposable or placeholder domain '${domain}' is not allowed. Use your genuine work or personal email.` };
+  }
+  return { valid: true, message: '', normalized: lower, domain };
 }
 
 /**

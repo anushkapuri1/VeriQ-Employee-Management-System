@@ -14,3 +14,4 @@ pg8000>=1.31.6
 alembic>=1.13.0
 cryptography>=42.0.0
 gunicorn>=22.0.0
+dnspython>=2.7.0

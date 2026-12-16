@@ -861,3 +861,85 @@ def test_email_verification_complete_workflow_and_smtp_dispatch(client, app, mon
     assert comp_dict['email_status'] == 'Verified'
     assert comp_dict['company_status'] == 'Approved'
     assert comp_dict['workspace_status'] == 'Active'
+
+
+def test_full_name_gibberish_and_email_domain_mx_validation(client, app):
+    """
+    Verifies both anti-gibberish Full Name validation and real DNS MX email domain checks:
+    - Rejects gibberish/consonant-only names like 'anushka dxfb', 'aaa bbb', 'asdf sharma', initials-only
+    - Accepts legitimate multi-part & cultural names like 'Anushka Puri', 'Lakshmi Krishna', 'R. K. Sharma'
+    - Rejects disposable domains ('mailinator.com') and non-existent MX domains ('vsiudnidv@fhvnsdf.com')
+    - Accepts real MX-backed email domains ('gmail.com') when live DNS check is enabled
+    """
+    # 1. Invalid full names rejected at POST /api/auth/register-universal
+    for bad_name in ['anushka dxfb', 'aaa bbb', 'asdf sharma', 'qwerty kumar', 'A. K.', 'rahul123']:
+        res = client.post('/api/auth/register-universal', json={
+            'full_name': bad_name,
+            'email': 'validperson@gmail.com',
+            'phone': '+919876543210',
+            'phone_country': 'IN',
+            'password': 'StrongPassword#2026',
+            'confirm_password': 'StrongPassword#2026',
+            'selected_role_key': 'company_owner',
+            'industry_key': 'it_software',
+            'registration_type': 'new_company',
+            'company_name': _uid('NameTestCorp'),
+            'country': 'India',
+            'state': 'Delhi',
+            'district': 'Central Delhi',
+            'city': 'New Delhi',
+            'pincode': '110001',
+            'terms_accepted': True,
+        })
+        assert res.status_code == 400, f"Expected gibberish full_name '{bad_name}' to return 400, got {res.status_code}"
+
+    # 2. Disposable domain rejected even without live DNS
+    disp_res = client.get('/api/auth/validate-email', query_string={'email': 'someone@mailinator.com'})
+    assert disp_res.status_code == 400
+    assert disp_res.get_json()['valid'] is False
+
+    # 3. Live DNS MX check on /api/auth/validate-email and /api/auth/register-universal
+    prev_flag = app.config.get('ALLOW_LIVE_DNS_IN_TESTS')
+    app.config['ALLOW_LIVE_DNS_IN_TESTS'] = True
+    try:
+        # Fake non-existent domain rejected by MX check
+        fake_res = client.get('/api/auth/validate-email', query_string={'email': 'vsiudnidv@fhvnsdf.com'})
+        assert fake_res.status_code == 400
+        assert fake_res.get_json()['valid'] is False
+
+        reg_fake = client.post('/api/auth/register-universal', json={
+            'full_name': 'R. K. Sharma',
+            'email': 'vsiudnidv@fhvnsdf.com',
+            'phone': '+919876543210',
+            'phone_country': 'IN',
+            'password': 'StrongPassword#2026',
+            'confirm_password': 'StrongPassword#2026',
+            'selected_role_key': 'company_owner',
+            'industry_key': 'it_software',
+            'registration_type': 'new_company',
+            'company_name': _uid('FakeMailCorp'),
+            'country': 'India',
+            'state': 'Delhi',
+            'district': 'Central Delhi',
+            'city': 'New Delhi',
+            'pincode': '110001',
+            'terms_accepted': True,
+        })
+        assert reg_fake.status_code == 400
+
+        # Valid MX-backed domain accepted cleanly
+        real_res = client.get('/api/auth/validate-email', query_string={'email': 'real.user@gmail.com'})
+        assert real_res.status_code == 200
+        assert real_res.get_json()['valid'] is True
+        assert real_res.get_json()['mx_verified'] is True
+
+        # Valid Indian full names pass validation cleanly
+        from app.services.registration_service import _validate_full_name
+        for ok_name in ['Anushka Puri', 'Lakshmi Krishna', 'R. K. Sharma', "O'Connor Maria"]:
+            ok, msg = _validate_full_name(ok_name)
+            assert ok, f"Expected valid name '{ok_name}' to pass, got: {msg}"
+    finally:
+        if prev_flag is None:
+            app.config.pop('ALLOW_LIVE_DNS_IN_TESTS', None)
+        else:
+            app.config['ALLOW_LIVE_DNS_IN_TESTS'] = prev_flag

@@ -165,7 +165,15 @@ export default function RegisterUniversal({ initialMode }) {
 
   // Step 1 — Personal Information
   const [fullName, setFullName] = useState('');
+  const [fullNameTouched, setFullNameTouched] = useState(false);
   const [email, setEmail] = useState('');
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [emailDomainCheck, setEmailDomainCheck] = useState({
+    checking: false,
+    valid: null,
+    mxVerified: false,
+    message: '',
+  });
   const [phoneCountryName, setPhoneCountryName] = useState('India');
   const [phone, setPhone] = useState('');
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -532,6 +540,57 @@ export default function RegisterUniversal({ initialMode }) {
     }
   };
 
+  const liveNameCheck = useMemo(() => {
+    if (!fullName) return { valid: false, message: '' };
+    return validateFullName(fullName);
+  }, [fullName]);
+
+  const liveEmailCheck = useMemo(() => {
+    if (!email) return { valid: false, message: '' };
+    return validateEmail(email);
+  }, [email]);
+
+  useEffect(() => {
+    const clean = email.trim();
+    if (!clean || !liveEmailCheck.valid) {
+      setEmailDomainCheck({ checking: false, valid: null, mxVerified: false, message: '' });
+      return undefined;
+    }
+
+    let cancelled = false;
+    setEmailDomainCheck({ checking: true, valid: null, mxVerified: false, message: '' });
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authAPI.validateEmailDomain(clean);
+        if (cancelled) return;
+        setEmailDomainCheck({
+          checking: false,
+          valid: res.data?.valid !== false,
+          mxVerified: Boolean(res.data?.mx_verified),
+          message: res.data?.message || '',
+        });
+      } catch (err) {
+        if (cancelled) return;
+        if (err.response?.status === 400) {
+          setEmailDomainCheck({
+            checking: false,
+            valid: false,
+            mxVerified: false,
+            message: err.response?.data?.message || err.formattedMessage || 'Email domain does not exist or cannot receive emails.',
+          });
+        } else {
+          setEmailDomainCheck({ checking: false, valid: null, mxVerified: false, message: '' });
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [email, liveEmailCheck.valid]);
+
   const phoneCountryObj = getCountryByName(phoneCountryName) || { dial: '+91', code: 'IN', name: 'India' };
   const phoneMaxLength = getPhoneMaxLength(phoneCountryObj.code);
   const livePhoneCheck = useMemo(() => {
@@ -709,11 +768,17 @@ export default function RegisterUniversal({ initialMode }) {
   const validateStep = (targetStep) => {
     const nextErrors = {};
     if (targetStep === 1) {
+      setFullNameTouched(true);
       const nameChk = validateFullName(fullName);
       if (!nameChk.valid) nextErrors.fullName = nameChk.message;
 
+      setEmailTouched(true);
       const emailChk = validateEmail(email);
-      if (!emailChk.valid) nextErrors.email = emailChk.message;
+      if (!emailChk.valid) {
+        nextErrors.email = emailChk.message;
+      } else if (emailDomainCheck.valid === false) {
+        nextErrors.email = emailDomainCheck.message || 'Please enter an email with an active mail domain.';
+      }
 
       setPhoneTouched(true);
       const phoneChk = validatePhone(phone, phoneCountryObj.dial, phoneCountryObj.code);
@@ -805,13 +870,39 @@ export default function RegisterUniversal({ initialMode }) {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleNext = () => {
-    if (validateStep(step)) {
-      if (step === 2 && (selectedRoleKey === 'employee' || selectedRoleKey === 'hr_manager' || selectedRoleKey === 'other_custom') && !urlToken && verifiedInvite) {
-        setRegistrationType('join_company');
+  const handleNext = async () => {
+    if (!validateStep(step)) return;
+
+    if (step === 1 && liveEmailCheck.valid && emailDomainCheck.valid === null) {
+      try {
+        setEmailDomainCheck({ checking: true, valid: null, mxVerified: false, message: '' });
+        const res = await authAPI.validateEmailDomain(email.trim());
+        const ok = res.data?.valid !== false;
+        setEmailDomainCheck({
+          checking: false,
+          valid: ok,
+          mxVerified: Boolean(res.data?.mx_verified),
+          message: res.data?.message || '',
+        });
+        if (!ok) {
+          setErrors((prev) => ({ ...prev, email: res.data?.message || 'Invalid email domain.' }));
+          return;
+        }
+      } catch (err) {
+        if (err.response?.status === 400) {
+          const msg = err.response?.data?.message || err.formattedMessage || 'Email domain does not exist or cannot receive emails.';
+          setEmailDomainCheck({ checking: false, valid: false, mxVerified: false, message: msg });
+          setErrors((prev) => ({ ...prev, email: msg }));
+          return;
+        }
+        setEmailDomainCheck({ checking: false, valid: null, mxVerified: false, message: '' });
       }
-      setStep((s) => Math.min(4, s + 1));
     }
+
+    if (step === 2 && (selectedRoleKey === 'employee' || selectedRoleKey === 'hr_manager' || selectedRoleKey === 'other_custom') && !urlToken && verifiedInvite) {
+      setRegistrationType('join_company');
+    }
+    setStep((s) => Math.min(4, s + 1));
   };
 
   const handleBack = () => {
@@ -1161,38 +1252,114 @@ export default function RegisterUniversal({ initialMode }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2 space-y-1">
                     <label htmlFor="register-full-name" className="block text-xs font-semibold">Full Name <span className="text-rose-500">*</span></label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                      <input
-                        id="register-full-name"
-                        name="full_name"
-                        type="text"
-                        autoComplete="name"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g. Anushka Sharma"
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-                    {errors.fullName && <p className="text-xs text-rose-500">{errors.fullName}</p>}
+                    {(() => {
+                      const showNameError = Boolean(
+                        errors.fullName ||
+                        ((fullNameTouched || fullName.trim().includes(' ') || fullName.trim().length >= 3) && fullName && !liveNameCheck.valid)
+                      );
+                      const showNameValid = Boolean(fullName && !errors.fullName && liveNameCheck.valid);
+                      const nameErrorMsg = errors.fullName || (showNameError ? liveNameCheck.message : '');
+                      return (
+                        <>
+                          <div className="relative">
+                            <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                            <input
+                              id="register-full-name"
+                              name="full_name"
+                              type="text"
+                              autoComplete="name"
+                              value={fullName}
+                              onChange={(e) => {
+                                setFullName(e.target.value);
+                                if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: '' }));
+                              }}
+                              onBlur={() => setFullNameTouched(true)}
+                              placeholder="e.g. Anushka Sharma"
+                              aria-invalid={showNameError}
+                              className={`w-full pl-10 pr-9 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 ${
+                                showNameError
+                                  ? 'border-rose-500 focus:ring-rose-500'
+                                  : showNameValid
+                                  ? 'border-[#138A83] dark:border-[#55C7BA] focus:ring-[#138A83]'
+                                  : 'border-[#DCE5F2] dark:border-[#2A3B58] focus:ring-[#356AE6]'
+                              }`}
+                            />
+                            {showNameValid && (
+                              <CheckCircle2 className="w-4 h-4 text-[#138A83] dark:text-[#55C7BA] absolute right-3 top-3 pointer-events-none" />
+                            )}
+                          </div>
+                          {showNameError && nameErrorMsg && (
+                            <p className="text-xs text-rose-500">{nameErrorMsg}</p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="sm:col-span-2 space-y-1">
                     <label htmlFor="register-work-email" className="block text-xs font-semibold">Work Email <span className="text-rose-500">*</span></label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                      <input
-                        id="register-work-email"
-                        name="work_email"
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@company.com"
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-                    {errors.email && <p className="text-xs text-rose-500">{errors.email}</p>}
+                    {(() => {
+                      const domainError = emailDomainCheck.valid === false ? emailDomainCheck.message : '';
+                      const showEmailError = Boolean(
+                        errors.email ||
+                        domainError ||
+                        (emailTouched && email && !liveEmailCheck.valid)
+                      );
+                      const showEmailChecking = Boolean(email && liveEmailCheck.valid && emailDomainCheck.checking);
+                      const showEmailValid = Boolean(
+                        email &&
+                        !errors.email &&
+                        liveEmailCheck.valid &&
+                        !emailDomainCheck.checking &&
+                        emailDomainCheck.valid === true
+                      );
+                      const emailErrorMsg = errors.email || domainError || (showEmailError ? liveEmailCheck.message : '');
+                      return (
+                        <>
+                          <div className="relative">
+                            <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                            <input
+                              id="register-work-email"
+                              name="work_email"
+                              type="email"
+                              autoComplete="email"
+                              value={email}
+                              onChange={(e) => {
+                                setEmail(e.target.value);
+                                if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                              }}
+                              onBlur={() => setEmailTouched(true)}
+                              placeholder="you@company.com"
+                              aria-invalid={showEmailError}
+                              className={`w-full pl-10 pr-9 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 ${
+                                showEmailError
+                                  ? 'border-rose-500 focus:ring-rose-500'
+                                  : showEmailValid
+                                  ? 'border-[#138A83] dark:border-[#55C7BA] focus:ring-[#138A83]'
+                                  : 'border-[#DCE5F2] dark:border-[#2A3B58] focus:ring-[#356AE6]'
+                              }`}
+                            />
+                            {showEmailChecking && (
+                              <Loader2 className="w-4 h-4 text-[#356AE6] animate-spin absolute right-3 top-3 pointer-events-none" />
+                            )}
+                            {showEmailValid && (
+                              <CheckCircle2 className="w-4 h-4 text-[#138A83] dark:text-[#55C7BA] absolute right-3 top-3 pointer-events-none" />
+                            )}
+                          </div>
+                          {showEmailError && emailErrorMsg && (
+                            <p className="text-xs text-rose-500">{emailErrorMsg}</p>
+                          )}
+                          {!showEmailError && showEmailChecking && (
+                            <p className="text-[11px] text-[#356AE6] dark:text-[#7AA2FF]">Checking email domain mail server…</p>
+                          )}
+                          {!showEmailError && showEmailValid && (
+                            <p className="text-[11px] text-[#138A83] dark:text-[#55C7BA]">
+                              {emailDomainCheck.mxVerified ? (emailDomainCheck.message || 'Verified email domain') : 'Email format valid'}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="space-y-1">

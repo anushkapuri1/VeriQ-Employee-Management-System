@@ -1,18 +1,147 @@
 import json
 import html as html_lib
 import logging
+import re
 import smtplib
+import time
 import urllib.request
+import urllib.parse
 import urllib.error
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from flask import current_app
+import dns.resolver
 
 logger = logging.getLogger(__name__)
+
+_DOMAIN_MX_CACHE = {}  # domain -> (timestamp, result_dict)
+_DOMAIN_MX_TTL_SECONDS = 3600
+
+DISPOSABLE_OR_FAKE_DOMAINS = {
+    'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com',
+    '10minutemail.com', 'trashmail.com', 'throwawaymail.com', 'sharklasers.com',
+    'getnada.com', 'temp-mail.org', 'dispostable.com', 'fakeinbox.com',
+    'maildrop.cc', 'mintemail.com', 'example.com', 'example.org', 'example.net',
+    'test.com', 'fake.com', 'invalid.com', 'localhost', 'domain.com', 'email.com',
+}
 
 
 class EmailService:
     """Multi-provider transactional email service supporting SMTP, Resend, and SendGrid."""
+
+    @classmethod
+    def verify_email_domain(cls, email: str, check_dns: bool = True) -> dict:
+        """
+        Validates email syntax, rejects disposable/fake domains, and checks DNS MX records
+        so non-existent domains (e.g. user@fhvnsdf.com) are rejected before registration.
+        """
+        clean = (email or '').strip().lower()
+        if not clean or not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', clean):
+            return {'valid': False, 'mx_verified': False, 'message': 'Please enter a valid work email address (e.g. name@company.com).'}
+
+        local, domain = clean.split('@', 1)
+        if '..' in local or '..' in domain or local.startswith('.') or local.endswith('.'):
+            return {'valid': False, 'mx_verified': False, 'message': 'Email address contains invalid consecutive or leading/trailing dots.'}
+
+        labels = domain.split('.')
+        if any(not lbl or lbl.startswith('-') or lbl.endswith('-') for lbl in labels):
+            return {'valid': False, 'mx_verified': False, 'message': f"Invalid email domain format '{domain}'."}
+
+        if domain in DISPOSABLE_OR_FAKE_DOMAINS:
+            return {'valid': False, 'mx_verified': False, 'domain': domain, 'message': f"Disposable or placeholder domain '{domain}' is not allowed. Use your genuine work or personal email."}
+
+        if not check_dns or (current_app.config.get('TESTING') and not current_app.config.get('ALLOW_LIVE_DNS_IN_TESTS')):
+            return {'valid': True, 'mx_verified': False, 'domain': domain, 'dns_skipped': True, 'message': 'Email syntax valid.'}
+
+        now = time.time()
+        cached = _DOMAIN_MX_CACHE.get(domain)
+        if cached and (now - cached[0]) < _DOMAIN_MX_TTL_SECONDS:
+            return cached[1]
+
+        res = None
+        # 1. Primary check via dnspython (system DNS MX query)
+        try:
+            answers = dns.resolver.resolve(domain, 'MX', lifetime=3.0)
+            mx_hosts = [str(r.exchange).strip() for r in answers if str(r.exchange).strip() not in ('', '.')]
+            if mx_hosts:
+                res = {
+                    'valid': True,
+                    'mx_verified': True,
+                    'domain': domain,
+                    'message': f"Verified email domain ({domain}).",
+                }
+            else:
+                res = {
+                    'valid': False,
+                    'mx_verified': False,
+                    'domain': domain,
+                    'message': f"Domain '{domain}' cannot receive email (null MX record).",
+                }
+        except dns.resolver.NXDOMAIN:
+            res = {
+                'valid': False,
+                'mx_verified': False,
+                'domain': domain,
+                'message': f"Domain '{domain}' does not exist. Enter a valid company or email domain.",
+            }
+        except dns.resolver.NoAnswer:
+            res = {
+                'valid': False,
+                'mx_verified': False,
+                'domain': domain,
+                'message': f"Domain '{domain}' has no mail server (MX record) configured to receive emails.",
+            }
+        except Exception:
+            # 2. Fallback check via Google Public DNS-over-HTTPS
+            try:
+                doh_url = f"https://dns.google/resolve?name={urllib.parse.quote(domain)}&type=MX" if hasattr(urllib, 'parse') else f"https://dns.google/resolve?name={domain}&type=MX"
+                with urllib.request.urlopen(doh_url, timeout=3.0) as resp:
+                    payload = json.loads(resp.read().decode('utf-8'))
+                    status = payload.get('Status')
+                    answers = payload.get('Answer') or []
+                    if status == 3:
+                        res = {
+                            'valid': False,
+                            'mx_verified': False,
+                            'domain': domain,
+                            'message': f"Domain '{domain}' does not exist. Enter a valid company or email domain.",
+                        }
+                    elif status == 0 and len(answers) > 0:
+                        res = {
+                            'valid': True,
+                            'mx_verified': True,
+                            'domain': domain,
+                            'message': f"Verified email domain ({domain}).",
+                        }
+                    elif status == 0 and len(answers) == 0:
+                        res = {
+                            'valid': False,
+                            'mx_verified': False,
+                            'domain': domain,
+                            'message': f"Domain '{domain}' has no mail server (MX record) configured to receive emails.",
+                        }
+            except Exception as e:
+                logger.warning("DNS MX lookup unavailable for domain=%s: %s", domain, type(e).__name__)
+                res = {
+                    'valid': True,
+                    'mx_verified': False,
+                    'domain': domain,
+                    'dns_unavailable': True,
+                    'message': f"Email format looks valid (DNS check unavailable right now for {domain}).",
+                }
+
+        if res is None:
+            res = {
+                'valid': True,
+                'mx_verified': False,
+                'domain': domain,
+                'dns_unavailable': True,
+                'message': f"Email format looks valid (DNS check unavailable right now for {domain}).",
+            }
+
+        if not res.get('dns_unavailable'):
+            _DOMAIN_MX_CACHE[domain] = (now, res)
+        return res
 
     @staticmethod
     def get_provider_status() -> dict:

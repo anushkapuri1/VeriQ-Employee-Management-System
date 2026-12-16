@@ -161,6 +161,59 @@ def _validate_password_policy(password: str):
     return True, ''
 
 
+PLACEHOLDER_NAME_WORDS = {
+    'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
+    'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na',
+}
+KEYBOARD_MASH_RUNS = (
+    'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
+    'qwer', 'wert', 'erty', 'rtyu', 'tyui', 'yuio', 'uiop',
+    'zxcv', 'xcvb', 'cvbn', 'vbnm',
+)
+VOWEL_RE = re.compile(r'[aeiouy\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]', re.IGNORECASE)
+CONSONANT_CLUSTER_RE = re.compile(r'[bcdfghjklmnpqrstvwxz]{5,}', re.IGNORECASE)
+
+
+def _validate_full_name(full_name: str):
+    if not full_name:
+        return False, 'Full name is required.'
+    normalized = re.sub(r'\s+', ' ', full_name.strip())
+    if len(normalized) < 2 or len(normalized) > 100:
+        return False, 'Full name must be between 2 and 100 characters.'
+    if re.search(r'\d|[<>]', normalized):
+        return False, 'Full name cannot contain digits or HTML characters.'
+    if not re.match(r"^[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF\s'’\-\.·]+$", normalized):
+        return False, 'Full name contains invalid special characters.'
+    if re.search(r'(.)\1{2,}', normalized, re.IGNORECASE):
+        return False, 'Full name cannot contain 3 or more repeated identical characters.'
+
+    words = [w for w in normalized.split(' ') if w]
+    has_substantial_word = False
+
+    for raw_word in words:
+        for sub in re.split(r"[-'’\.·]", raw_word):
+            core = sub.strip()
+            if not core:
+                continue
+            lower = core.lower()
+            if lower in PLACEHOLDER_NAME_WORDS:
+                return False, f"'{core}' is not a valid personal name."
+            if any(run in lower for run in KEYBOARD_MASH_RUNS):
+                return False, f"'{core}' does not look like a real name."
+            if len(core) >= 2:
+                has_substantial_word = True
+            if len(core) >= 3:
+                if not VOWEL_RE.search(core):
+                    return False, f"Please enter a valid full name — '{core}' does not look like a real name."
+                if CONSONANT_CLUSTER_RE.search(core):
+                    return False, f"Please enter a valid full name — '{core}' contains an invalid consonant sequence."
+
+    if not has_substantial_word:
+        return False, 'Please enter your complete first/last name (not initials only).'
+
+    return True, ''
+
+
 def _normalize_country_iso(raw_country: str) -> str:
     c = (raw_country or 'IN').strip()
     if len(c) == 2:
@@ -200,10 +253,13 @@ class RegistrationService:
         confirm_password = data.get('confirm_password')
         terms_accepted = bool(data.get('terms_accepted', False))
 
-        if not full_name or len(full_name) < 2 or re.search(r'\d|[<>]', full_name):
-            return {'error': 'Please provide a valid full name (at least 2 letters, no digits or HTML).'}, 400
-        if not email or not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):
-            return {'error': 'Please enter a valid work email address.'}, 400
+        name_ok, name_err = _validate_full_name(full_name)
+        if not name_ok:
+            return {'error': name_err}, 400
+
+        email_res = EmailService.verify_email_domain(email, check_dns=True)
+        if not email_res.get('valid'):
+            return {'error': email_res.get('message') or 'Please enter a valid work email address.'}, 400
 
         if not raw_phone:
             return {'error': 'Phone number with country code is required.'}, 400
@@ -328,8 +384,13 @@ class RegistrationService:
 
         if not company_name or len(company_name) < 2:
             return {'error': 'Company name must be at least 2 characters.'}, 400
-        if not official_email or '@' not in official_email:
-            return {'error': 'Official company email must be valid.'}, 400
+        comp_email_res = EmailService.verify_email_domain(official_email, check_dns=True)
+        if not comp_email_res.get('valid'):
+            return {'error': comp_email_res.get('message') or 'Official company email domain is invalid.'}, 400
+        if owner_email != official_email:
+            own_email_res = EmailService.verify_email_domain(owner_email, check_dns=True)
+            if not own_email_res.get('valid'):
+                return {'error': own_email_res.get('message') or 'Owner email domain is invalid.'}, 400
 
         existing_company = Company.query.filter(db.func.lower(Company.name) == company_name.lower()).first()
         if existing_company:

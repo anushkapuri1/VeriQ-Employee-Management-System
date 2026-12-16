@@ -44,6 +44,18 @@ def registration_catalog():
     }), 200
 
 
+@auth_bp.route('/validate-email', methods=['GET'])
+@rate_limit(max_requests=60, window_seconds=300, scope='validate_email')
+def validate_email_domain():
+    """Live endpoint checking email syntax, disposable blocklist, and DNS MX records."""
+    email = normalize_email(request.args.get('email'))
+    res = EmailService.verify_email_domain(email, check_dns=True)
+    status = 200 if res.get('valid') else 400
+    if not res.get('valid'):
+        return jsonify({**res, 'error': res.get('message')}), status
+    return jsonify(res), 200
+
+
 @auth_bp.route('/register-universal', methods=['POST'])
 @rate_limit(max_requests=20, window_seconds=300, scope='register_universal')
 def register_universal():

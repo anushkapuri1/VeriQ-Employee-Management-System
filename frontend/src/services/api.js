@@ -42,6 +42,7 @@ export const authAPI = {
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
   getRegistrationCatalog: () => api.get('/auth/registration-catalog'),
+  validateEmailDomain: (email) => api.get('/auth/validate-email', { params: { email } }),
   registerUniversal: (data) => api.post('/auth/register-universal', data),
   register: (data) => api.post('/auth/register-universal', data),
   registerCompany: (data) => api.post('/auth/register-company', data),
