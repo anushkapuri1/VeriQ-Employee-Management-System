@@ -32,7 +32,15 @@ def registration_catalog():
     return jsonify({
         'roles': COMMON_ROLE_CHOICES,
         'industries': IndustryEngine.get_registration_catalog(),
-        'company_sizes': ['1-25', '26-100', '101-500', '501-2000', '2000+'],
+        'company_sizes': [
+            {'key': '1-10', 'label': '1–10 employees'},
+            {'key': '11-50', 'label': '11–50 employees'},
+            {'key': '51-200', 'label': '51–200 employees'},
+            {'key': '201-500', 'label': '201–500 employees'},
+            {'key': '501-2000', 'label': '501–2000 employees'},
+            {'key': '2000+', 'label': '2000+ employees'},
+            {'key': 'custom', 'label': 'Custom Employee Count'},
+        ],
     }), 200
 
 
@@ -266,33 +274,46 @@ def me():
     return jsonify({'user': current_user.to_dict()}), 200
 
 
+def _as_utc(dt):
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
 @auth_bp.route('/verify-email', methods=['POST'])
 def verify_email():
-    """Consumes an email verification token and marks user verified."""
+    """Consumes a valid, unexpired email verification token and marks user email verified."""
     data = request.get_json() or {}
     token = (data.get('token') or '').strip()
 
     if not token:
-        return jsonify({'error': 'Verification token is required.'}), 400
+        return jsonify({'error': 'Verification token is required.', 'email_status': 'Pending'}), 400
 
     token_hash = EmailVerificationToken.hash_token(token)
     token_record = EmailVerificationToken.query.filter_by(token_hash=token_hash).first()
 
     if not token_record:
-        return jsonify({'error': 'Invalid verification token.'}), 400
+        return jsonify({'error': 'Invalid verification token.', 'email_status': 'Pending'}), 400
     if token_record.is_consumed:
-        return jsonify({'error': 'This verification token has already been consumed.'}), 400
-    if token_record.expires_at < datetime.now(timezone.utc):
-        return jsonify({'error': 'Verification token has expired. Please request a new one.'}), 400
+        return jsonify({'error': 'This verification token has already been consumed / used.', 'email_status': 'Verified' if token_record.user and token_record.user.is_email_verified else 'Pending'}), 400
+
+    now = datetime.now(timezone.utc)
+    if _as_utc(token_record.expires_at) < now:
+        return jsonify({
+            'error': 'Verification token has expired. Please request a new verification email.',
+            'email_status': 'Expired',
+            'expired': True,
+        }), 400
 
     user = token_record.user
     user.is_email_verified = True
     token_record.is_consumed = True
 
-    # Check if primary company should advance workflow upon email ownership proof
-    if user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value) and user.primary_company:
-        comp = user.primary_company
-        comp.email_verified_at = datetime.now(timezone.utc)
+    comp = user.primary_company
+    # Check if primary company should advance to Pending Review upon email ownership proof.
+    # Email verification NEVER automatically approves the company or activates the workspace.
+    if user.role in (UserRole.COMPANY_ADMIN.value, UserRole.COMPANY_OWNER.value) and comp:
+        comp.email_verified_at = now
         if comp.status == CompanyStatus.PENDING_EMAIL_VERIFICATION.value:
             comp.status = CompanyStatus.PENDING_REVIEW.value
             user.registration_status = RegistrationStatus.COMPANY_APPROVAL_PENDING.value
@@ -306,8 +327,6 @@ def verify_email():
                 actor=user,
                 notes='Email ownership verified; awaiting Super Admin company approval.'
             )
-        elif comp.status == CompanyStatus.PENDING_REVIEW.value:
-            comp.status = CompanyStatus.VERIFIED.value
 
     db.session.commit()
 
@@ -320,26 +339,57 @@ def verify_email():
         details={'email': user.email}
     )
 
+    statuses = (
+        comp.get_workflow_statuses(admin_verified=True)
+        if comp
+        else {'email': 'Verified', 'company': 'Approved', 'workspace': 'Active'}
+    )
+
     return jsonify({
         'message': 'Email address verified successfully!',
-        'user': user.to_dict()
+        'statuses': statuses,
+        'email_status': statuses['email'],
+        'company_status': statuses['company'],
+        'workspace_status': statuses['workspace'],
+        'company': comp.to_dict() if comp else None,
+        'user': user.to_dict(),
     }), 200
 
 
 @auth_bp.route('/resend-verification', methods=['POST'])
 def resend_verification():
-    """Resends a new email verification token to user."""
+    """Resends a new email verification token with 60-second cooldown and truthful delivery status."""
     data = request.get_json() or {}
     email = normalize_email(data.get('email'))
+    if not email and current_user and current_user.is_authenticated:
+        email = normalize_email(current_user.email)
+
     if not email:
-        return jsonify({'error': 'Email is required.'}), 400
+        return jsonify({'error': 'Work email address is required to resend verification.'}), 400
 
     user = User.query.filter_by(email=email).first()
     if not user:
-        return jsonify({'message': 'If this account exists, a verification email has been dispatched.'}), 200
+        return jsonify({'message': 'If an account exists for this email, a verification link has been sent.', 'cooldown_seconds': 60}), 200
 
     if user.is_email_verified:
-        return jsonify({'message': 'Email is already verified. You can log in.'}), 200
+        return jsonify({'message': 'This email address is already verified. You can sign in.', 'already_verified': True}), 200
+
+    # Enforce 60-second per-account resend cooldown
+    now = datetime.now(timezone.utc)
+    latest_tok = (
+        EmailVerificationToken.query
+        .filter_by(user_id=user.id)
+        .order_by(EmailVerificationToken.created_at.desc())
+        .first()
+    )
+    if latest_tok and latest_tok.created_at:
+        elapsed = (now - _as_utc(latest_tok.created_at)).total_seconds()
+        if elapsed < 60:
+            retry_after = max(1, int(60 - elapsed))
+            return jsonify({
+                'error': f'Please wait {retry_after} seconds before requesting another verification email.',
+                'retry_after_seconds': retry_after,
+            }), 429
 
     # Invalidate previous unconsumed tokens
     EmailVerificationToken.query.filter_by(user_id=user.id, is_consumed=False).update({'is_consumed': True})
@@ -349,14 +399,50 @@ def resend_verification():
     new_token = EmailVerificationToken(
         user_id=user.id,
         token_hash=token_hash,
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
-        is_consumed=False
+        expires_at=now + timedelta(hours=24),
+        is_consumed=False,
     )
     db.session.add(new_token)
     db.session.commit()
 
-    email_result = EmailService.send_verification_email(user.email, raw_token)
-    return jsonify({'message': 'Verification email dispatched.', 'result': email_result}), 200
+    company_name = user.primary_company.name if user.primary_company else None
+    email_result = EmailService.send_verification_email(
+        user.email,
+        raw_token,
+        company_name=company_name,
+        recipient_name=user.full_name,
+    )
+
+    if not email_result.get('delivered') and email_result.get('mode') != 'test_suppressed':
+        AuditService.log_event(
+            action='EMAIL_VERIFICATION_RESEND_FAILED',
+            actor=user,
+            company_id=user.primary_company_id,
+            outcome=AuditOutcome.FAILURE.value,
+            error_category='EMAIL_DELIVERY_ERROR',
+            entity_type='email_verification',
+            details={'recipient': user.email, 'mode': email_result.get('mode'), 'reason': email_result.get('message')},
+        )
+        return jsonify({
+            'error': email_result.get('message') or 'Verification email could not be delivered.',
+            'result': email_result,
+            'cooldown_seconds': 60,
+        }), 503
+
+    AuditService.log_event(
+        action='AUTH_VERIFICATION_RESENT',
+        actor=user,
+        company_id=user.primary_company_id,
+        entity_type='user',
+        entity_id=user.id,
+        details={'recipient': user.email, 'mode': email_result.get('mode')},
+    )
+
+    return jsonify({
+        'message': email_result.get('message') or f'Verification email sent to {user.email}.',
+        'result': email_result,
+        'cooldown_seconds': 60,
+    }), 200
 
 
 @auth_bp.route('/forgot-password', methods=['POST'])

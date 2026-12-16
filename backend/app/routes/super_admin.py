@@ -334,10 +334,32 @@ def get_company_detail(company_id: int):
 @super_admin_bp.route('/companies/<int:company_id>/approve', methods=['POST'])
 @super_admin_required
 def approve_company(company_id: int):
-    """Super Admin approves a pending company registration."""
+    """Super Admin approves a pending company registration only after email verification."""
     company = db.session.get(Company, company_id)
     if not company:
         return jsonify({'error': 'Company not found.'}), 404
+
+    admin_membership = CompanyMembership.query.filter(
+        CompanyMembership.company_id == company.id,
+        CompanyMembership.role.in_([UserRole.COMPANY_OWNER.value, UserRole.COMPANY_ADMIN.value])
+    ).first()
+    admin_user = db.session.get(User, admin_membership.user_id) if admin_membership else None
+    email_verified = bool(company.email_verified_at) or bool(admin_user and admin_user.is_email_verified)
+
+    if company.status == CompanyStatus.PENDING_EMAIL_VERIFICATION.value or not email_verified:
+        PlatformActivityService.log_activity(
+            action="COMPANY_APPROVAL_BLOCKED",
+            company_id=company.id,
+            company_name=company.name,
+            actor=current_user,
+            status="denied",
+            description=f"Approval blocked for '{company.name}': email verification is still pending."
+        )
+        return jsonify({
+            'error': 'Company approval cannot bypass email verification. The administrator must verify their email address first.',
+            'code': 'EMAIL_VERIFICATION_REQUIRED',
+            'statuses': company.get_workflow_statuses(admin_verified=email_verified),
+        }), 400
 
     data = request.get_json() or {}
     reason = (data.get('reason') or data.get('notes') or 'Registration approved by Super Admin').strip()

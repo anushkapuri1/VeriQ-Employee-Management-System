@@ -22,6 +22,7 @@ from app.services.phone_service import PhoneService
 from app.services.audit_service import AuditService
 from app.services.platform_activity_service import PlatformActivityService
 from app.services.industry_engine import IndustryEngine
+from app.services.location_service import LocationService
 from app.utils.sanitization import normalize_email
 
 
@@ -32,6 +33,7 @@ COMMON_ROLE_CHOICES = [
     {'key': 'department_head', 'label': 'Department Head', 'elevated': True, 'requires_approval_or_invite': True},
     {'key': 'team_leader', 'label': 'Team Leader / Supervisor', 'elevated': True, 'requires_approval_or_invite': True},
     {'key': 'finance_manager', 'label': 'Finance / Payroll Manager', 'elevated': True, 'requires_approval_or_invite': True},
+    {'key': 'accountant', 'label': 'Accountant', 'elevated': True, 'requires_approval_or_invite': True},
     {'key': 'it_admin', 'label': 'IT Administrator', 'elevated': True, 'requires_approval_or_invite': True},
     {'key': 'recruitment_manager', 'label': 'Recruitment Manager', 'elevated': True, 'requires_approval_or_invite': True},
     {'key': 'auditor', 'label': 'Auditor / Compliance Officer', 'elevated': True, 'requires_approval_or_invite': True},
@@ -41,6 +43,62 @@ COMMON_ROLE_CHOICES = [
 
 ROLE_LABEL_BY_KEY = {r['key']: r['label'] for r in COMMON_ROLE_CHOICES}
 
+COMPANY_SIZE_CATEGORIES = {
+    '1-10': '1-10 employees',
+    '1–10': '1-10 employees',
+    '1-10 employees': '1-10 employees',
+    '1–10 employees': '1-10 employees',
+    '11-50': '11-50 employees',
+    '11–50': '11-50 employees',
+    '11-50 employees': '11-50 employees',
+    '11–50 employees': '11-50 employees',
+    '51-200': '51-200 employees',
+    '51–200': '51-200 employees',
+    '51-200 employees': '51-200 employees',
+    '51–200 employees': '51-200 employees',
+    '201-500': '201-500 employees',
+    '201–500': '201-500 employees',
+    '201-500 employees': '201-500 employees',
+    '201–500 employees': '201-500 employees',
+    '501-2000': '501-2000 employees',
+    '501–2000': '501-2000 employees',
+    '501-2000 employees': '501-2000 employees',
+    '501–2000 employees': '501-2000 employees',
+    '2000+': '2000+ employees',
+    '2000+ employees': '2000+ employees',
+    'custom': 'Custom Employee Count',
+    'custom employee count': 'Custom Employee Count',
+}
+
+
+def _parse_company_size(data: dict):
+    """Validates company_size_category and optional positive integer total_employee_count."""
+    raw_cat = (
+        data.get('company_size_category')
+        or data.get('company_size')
+        or '51-200'
+    )
+    raw_cat_str = str(raw_cat).strip()
+    canonical_cat = COMPANY_SIZE_CATEGORIES.get(raw_cat_str.lower())
+    if not canonical_cat:
+        return None, None, None, "Invalid company size category selected."
+
+    if canonical_cat == 'Custom Employee Count':
+        raw_count = data.get('total_employee_count')
+        if raw_count is None or isinstance(raw_count, bool):
+            return None, None, None, "Please enter total number of employees as a positive whole number."
+        raw_str = str(raw_count).strip()
+        if not re.match(r'^\d+$', raw_str):
+            return None, None, None, "Total number of employees must be a positive whole number (no decimals or letters)."
+        count = int(raw_str)
+        if count <= 0 or count > 10_000_000:
+            return None, None, None, "Total number of employees must be greater than 0."
+        return canonical_cat, count, str(count), None
+
+    # Predefined range clears any custom employee count
+    size_short = canonical_cat.replace(' employees', '')
+    return canonical_cat, None, size_short, None
+
 COUNTRY_TO_ISO = {
     'india': 'IN', 'united states': 'US', 'usa': 'US', 'united kingdom': 'GB', 'uk': 'GB',
     'canada': 'CA', 'australia': 'AU', 'germany': 'DE', 'france': 'FR', 'singapore': 'SG',
@@ -49,7 +107,7 @@ COUNTRY_TO_ISO = {
 
 ELEVATED_ROLE_KEYS = {
     'company_owner', 'company_admin', 'hr_manager', 'department_head',
-    'team_leader', 'finance_manager', 'it_admin', 'recruitment_manager',
+    'team_leader', 'finance_manager', 'accountant', 'it_admin', 'recruitment_manager',
     'auditor', 'other_custom'
 }
 
@@ -60,6 +118,7 @@ PROPOSED_SYSTEM_ROLE_MAP = {
     'department_head': UserRole.CUSTOM.value,
     'team_leader': UserRole.CUSTOM.value,
     'finance_manager': UserRole.ACCOUNTANT.value,
+    'accountant': UserRole.ACCOUNTANT.value,
     'it_admin': UserRole.CUSTOM.value,
     'recruitment_manager': UserRole.CUSTOM.value,
     'auditor': UserRole.CUSTOM.value,
@@ -146,14 +205,12 @@ class RegistrationService:
         if not email or not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):
             return {'error': 'Please enter a valid work email address.'}, 400
 
-        normalized_phone = None
-        if raw_phone:
-            phone_res = PhoneService.validate_and_normalize(raw_phone, phone_country)
-            if not phone_res['valid']:
-                return {'error': phone_res['error']}, 400
-            normalized_phone = phone_res['e164']
-        elif (data.get('registration_type') or 'new_company') == 'new_company':
+        if not raw_phone:
             return {'error': 'Phone number with country code is required.'}, 400
+        phone_res = PhoneService.validate_and_normalize(raw_phone, phone_country)
+        if not phone_res['valid']:
+            return {'error': phone_res['error']}, 400
+        normalized_phone = phone_res['e164']
 
         pw_ok, pw_err = _validate_password_policy(password)
         if not pw_ok:
@@ -229,11 +286,34 @@ class RegistrationService:
         industry_key, custom_industry_name, ip_address
     ):
         company_name = (data.get('company_name') or '').strip()
-        company_size = (data.get('company_size') or '26-100').strip()
+        size_cat, total_emp_count, company_size, size_err = _parse_company_size(data)
+        if size_err:
+            return {'error': size_err}, 400
+
         country = (data.get('country') or 'India').strip()
-        state = (data.get('state') or '').strip() or None
-        city = (data.get('city') or '').strip() or None
-        address = (data.get('address') or '').strip() or None
+        raw_state = (data.get('state') or '').strip()
+        raw_district = (data.get('district') or '').strip()
+        raw_city = (data.get('city') or '').strip()
+        raw_pincode = (data.get('pincode') or '').strip()
+        company_address = (data.get('company_address') or data.get('address') or '').strip() or None
+
+        loc_ok, loc_res = LocationService.validate_location_hierarchy(
+            country=country,
+            state=raw_state,
+            district=raw_district,
+            city=raw_city,
+            pincode=raw_pincode,
+            allow_external_pin_lookup=True,
+        )
+        if not loc_ok:
+            return {'error': loc_res.get('error', 'Invalid organization location details.')}, 400
+
+        country = loc_res['country']
+        state = loc_res['state']
+        district = loc_res['district']
+        city = loc_res['city']
+        pincode = loc_res['pincode']
+
         official_email = normalize_email(data.get('official_email')) or email
         contact_number = (data.get('contact_number') or phone or '').strip() or None
         if contact_number:
@@ -275,10 +355,15 @@ class RegistrationService:
                 legal_name=(data.get('legal_name') or company_name).strip(),
                 industry=industry_key,
                 company_size=company_size,
+                company_size_category=size_cat,
+                total_employee_count=total_emp_count,
                 country=country,
                 state=state,
+                district=district,
                 city=city,
-                address=address,
+                pincode=pincode,
+                address=company_address,
+                company_address=company_address,
                 official_email=official_email,
                 contact_number=contact_number,
                 owner_name=owner_name,
@@ -336,6 +421,14 @@ class RegistrationService:
                 user_designation=user_designation,
                 industry_key=industry_key,
                 custom_industry_name=custom_industry_name,
+                company_size_category=size_cat,
+                total_employee_count=total_emp_count,
+                country=country,
+                state=state,
+                district=district,
+                city=city,
+                pincode=pincode,
+                company_address=company_address,
                 status=RegistrationStatus.EMAIL_VERIFICATION_PENDING.value,
                 terms_accepted_at=now,
                 ip_address=ip_address,
@@ -345,6 +438,7 @@ class RegistrationService:
                     'owner_name': owner_name,
                     'owner_email': owner_email,
                     'authorized_rep_title': rep_title,
+                    'pin_verification': loc_res.get('pin_verification'),
                 },
             )
             db.session.add(reg_req)
@@ -376,7 +470,35 @@ class RegistrationService:
             ))
             db.session.commit()
 
-            email_result = EmailService.send_verification_email(email, raw_token)
+            email_result = EmailService.send_verification_email(
+                email,
+                raw_token,
+                company_name=company.name,
+                recipient_name=user.full_name,
+            )
+
+            if not email_result.get('delivered') and email_result.get('mode') != 'test_suppressed':
+                AuditService.log_event(
+                    action='EMAIL_VERIFICATION_DELIVERY_FAILED',
+                    actor=user,
+                    company_id=company.id,
+                    outcome=AuditOutcome.FAILURE.value,
+                    error_category='EMAIL_DELIVERY_ERROR',
+                    entity_type='email_verification',
+                    details={
+                        'recipient': email,
+                        'mode': email_result.get('mode'),
+                        'reason': email_result.get('message'),
+                    },
+                )
+                PlatformActivityService.log_activity(
+                    action='VERIFICATION_EMAIL_FAILED',
+                    company_id=company.id,
+                    company_name=company.name,
+                    actor=user,
+                    status='failed',
+                    description=f"Verification email failed to deliver to {email}: {email_result.get('message')}",
+                )
 
             PlatformActivityService.record_enrollment_status(
                 company_id=company.id,
@@ -407,11 +529,18 @@ class RegistrationService:
                 }
             )
 
+            delivery_msg = (
+                f"Account & company registration submitted for '{company.name}'. Check {email} to verify your email before Super Admin approval."
+                if email_result.get('delivered') or email_result.get('mode') == 'test_suppressed'
+                else f"Account & company registration submitted for '{company.name}', but verification email delivery failed: {email_result.get('message')}"
+            )
+
             return {
-                'message': f"Account & company registration submitted for '{company.name}'. Verify your email next, then await Super Admin approval.",
+                'message': delivery_msg,
                 'registration_type': 'new_company',
                 'registration_status': user.registration_status,
                 'verification_required': True,
+                'statuses': company.get_workflow_statuses(admin_verified=user.is_email_verified),
                 'user': user.to_dict(),
                 'company': company.to_dict(),
                 'registration_request': reg_req.to_dict(),

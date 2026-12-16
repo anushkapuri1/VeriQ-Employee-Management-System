@@ -82,6 +82,16 @@ class RegistrationRequest(db.Model):
     custom_industry_name = db.Column(db.String(120), nullable=True)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='SET NULL'), nullable=True)
 
+    # Structured Organization & Location Metadata
+    company_size_category = db.Column(db.String(60), nullable=True)
+    total_employee_count = db.Column(db.Integer, nullable=True)
+    country = db.Column(db.String(80), nullable=True)
+    state = db.Column(db.String(120), nullable=True)
+    district = db.Column(db.String(120), nullable=True)
+    city = db.Column(db.String(120), nullable=True)
+    pincode = db.Column(db.String(20), nullable=True)
+    company_address = db.Column(db.Text, nullable=True)
+
     status = db.Column(db.String(50), nullable=False, default='email_verification_pending', index=True)
     terms_accepted_at = db.Column(db.DateTime(timezone=True), nullable=True)
     ip_address = db.Column(db.String(64), nullable=True)
@@ -112,6 +122,14 @@ class RegistrationRequest(db.Model):
             'industry_key': self.industry_key,
             'custom_industry_name': self.custom_industry_name,
             'department_id': self.department_id,
+            'company_size_category': self.company_size_category,
+            'total_employee_count': self.total_employee_count,
+            'country': self.country,
+            'state': self.state,
+            'district': self.district,
+            'city': self.city,
+            'pincode': self.pincode,
+            'company_address': self.company_address,
             'status': self.status,
             'terms_accepted_at': self.terms_accepted_at.isoformat() if self.terms_accepted_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,

@@ -15,10 +15,15 @@ class Company(db.Model):
     # Industry & Organization Profile
     industry = db.Column(db.String(100), nullable=True, index=True)
     company_size = db.Column(db.String(50), nullable=True)
+    company_size_category = db.Column(db.String(60), nullable=True)
+    total_employee_count = db.Column(db.Integer, nullable=True)
     country = db.Column(db.String(50), nullable=False, default="India")
     state = db.Column(db.String(100), nullable=True)
+    district = db.Column(db.String(120), nullable=True)
     city = db.Column(db.String(100), nullable=True)
+    pincode = db.Column(db.String(20), nullable=True)
     address = db.Column(db.Text, nullable=True)
+    company_address = db.Column(db.Text, nullable=True)
     official_email = db.Column(db.String(255), nullable=True)
     contact_number = db.Column(db.String(50), nullable=True)
     owner_name = db.Column(db.String(150), nullable=True)
@@ -50,7 +55,38 @@ class Company(db.Model):
     settings_record = db.relationship('CompanySettingsRecord', backref='company', uselist=False, cascade='all, delete-orphan')
     locations = db.relationship('CompanyLocation', backref='company', lazy='dynamic', cascade='all, delete-orphan')
 
+    def get_workflow_statuses(self, admin_verified: bool = None, token_expired: bool = False):
+        """Returns separated Email, Company, and Workspace lifecycle statuses."""
+        is_verified = bool(self.email_verified_at) or bool(admin_verified)
+        if is_verified:
+            email_status = 'Verified'
+        elif token_expired:
+            email_status = 'Expired'
+        else:
+            email_status = 'Pending'
+
+        if self.status in (CompanyStatus.ACTIVE.value, CompanyStatus.SUSPENDED.value, 'approved'):
+            company_status = 'Approved'
+        elif self.status == CompanyStatus.REJECTED.value:
+            company_status = 'Rejected'
+        else:
+            company_status = 'Pending Review'
+
+        if self.status == CompanyStatus.SUSPENDED.value:
+            workspace_status = 'Suspended'
+        elif self.status == CompanyStatus.ACTIVE.value and is_verified and company_status == 'Approved':
+            workspace_status = 'Active'
+        else:
+            workspace_status = 'Inactive'
+
+        return {
+            'email': email_status,
+            'company': company_status,
+            'workspace': workspace_status,
+        }
+
     def to_dict(self):
+        statuses = self.get_workflow_statuses()
         return {
             'id': self.id,
             'name': self.name,
@@ -59,12 +95,20 @@ class Company(db.Model):
             'registration_number': self.registration_number or f"VRQ-REG-{self.id:04d}",
             'tax_id': self.tax_id,
             'status': self.status,
+            'email_status': statuses['email'],
+            'company_status': statuses['company'],
+            'workspace_status': statuses['workspace'],
             'industry': self.industry or 'it_software',
             'company_size': self.company_size,
+            'company_size_category': self.company_size_category or self.company_size,
+            'total_employee_count': self.total_employee_count,
             'country': self.country,
             'state': self.state,
+            'district': self.district,
             'city': self.city,
-            'address': self.address,
+            'pincode': self.pincode,
+            'address': self.address or self.company_address,
+            'company_address': self.company_address or self.address,
             'official_email': self.official_email,
             'contact_number': self.contact_number,
             'owner_name': self.owner_name,

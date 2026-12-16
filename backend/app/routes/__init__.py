@@ -17,6 +17,7 @@ from app.routes.industry import industry_bp
 from app.routes.roles import roles_bp
 from app.routes.teams_skills import teams_skills_bp
 from app.routes.attendance import attendance_bp
+from app.routes.geo import geo_bp
 
 
 def register_blueprints(app):
@@ -39,3 +40,4 @@ def register_blueprints(app):
     app.register_blueprint(roles_bp)
     app.register_blueprint(teams_skills_bp)
     app.register_blueprint(attendance_bp)
+    app.register_blueprint(geo_bp)

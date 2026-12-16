@@ -108,10 +108,12 @@ def test_it_owner_full_journey_verify_approve_invite_and_developer(client):
         'industry_key': 'it_software',
         'registration_type': 'new_company',
         'company_name': comp_name,
-        'company_size': '101-500',
+        'company_size': '201-500',
         'country': 'India',
         'state': 'Karnataka',
+        'district': 'Bengaluru',
         'city': 'Bengaluru',
+        'pincode': '560001',
         'address': '100 Tech Park',
         'official_email': owner_email,
         'owner_name': 'Aarav Patel',
@@ -324,6 +326,11 @@ def test_retail_healthcare_custom_designation_mapping_and_isolation(client):
         'industry_key': 'retail',
         'registration_type': 'new_company',
         'company_name': _uid('City Mall Retail'),
+        'country': 'India',
+        'state': 'Maharashtra',
+        'district': 'Mumbai',
+        'city': 'Mumbai',
+        'pincode': '400001',
         'terms_accepted': True,
     }).get_json()
     retail_comp_id = r1['company']['id']
@@ -341,14 +348,31 @@ def test_retail_healthcare_custom_designation_mapping_and_isolation(client):
         'industry_key': 'healthcare',
         'registration_type': 'new_company',
         'company_name': _uid('City Care Hosp'),
+        'country': 'India',
+        'state': 'Delhi',
+        'district': 'Central Delhi',
+        'city': 'New Delhi',
+        'pincode': '110001',
         'terms_accepted': True,
     }).get_json()
     hosp_comp_id = r2['company']['id']
 
+    # Verify emails for both companies before Super Admin approval
+    for uid in (r1['user']['id'], r2['user']['id']):
+        raw_t = secrets.token_urlsafe(32)
+        db.session.add(EmailVerificationToken(
+            user_id=uid,
+            token_hash=EmailVerificationToken.hash_token(raw_t),
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            is_consumed=False,
+        ))
+        db.session.commit()
+        assert client.post('/api/auth/verify-email', json={'token': raw_t}).status_code == 200
+
     # Approve both companies via Super Admin
     client.post('/api/auth/login', json={'email': sa.email, 'password': 'PlatformAdmin#2026!'})
-    client.post(f'/api/super-admin/companies/{retail_comp_id}/approve', json={'reason': 'Retail ok'})
-    client.post(f'/api/super-admin/companies/{hosp_comp_id}/approve', json={'reason': 'Hospital ok'})
+    assert client.post(f'/api/super-admin/companies/{retail_comp_id}/approve', json={'reason': 'Retail ok'}).status_code == 200
+    assert client.post(f'/api/super-admin/companies/{hosp_comp_id}/approve', json={'reason': 'Hospital ok'}).status_code == 200
     client.post('/api/auth/logout')
 
     # Case 7: Invite Retail Store Manager (joins with Store Manager designation)
@@ -446,3 +470,394 @@ def test_retail_healthcare_custom_designation_mapping_and_isolation(client):
     hosp_emails = {u['email'] for u in hosp_users}
     assert sm_email not in hosp_emails
     assert doc_email in hosp_emails
+
+
+def test_accountant_catalog_and_custom_designation_never_grants_privileges(client):
+    """Verify Accountant appears in registration catalog and typing privileged custom designations grants zero privilege."""
+    cat_res = client.get('/api/auth/registration-catalog')
+    assert cat_res.status_code == 200
+    role_keys = {r['key']: r['label'] for r in cat_res.get_json()['roles']}
+    assert role_keys.get('accountant') == 'Accountant'
+    assert len(role_keys) >= 12
+
+    # Create verified company and invite an Employee
+    company = Company(name=_uid('CustomGuardCo'), status=CompanyStatus.VERIFIED.value, industry='retail', country='IN')
+    db.session.add(company)
+    db.session.flush()
+    admin_user = User(email=f"{_uid('adm')}@guard.io", full_name='Guard Admin', role=UserRole.COMPANY_ADMIN.value, is_active=True, is_email_verified=True)
+    admin_user.set_password('AdminPass#2026')
+    db.session.add(admin_user)
+    db.session.flush()
+    db.session.add(CompanyMembership(user_id=admin_user.id, company_id=company.id, role=UserRole.COMPANY_ADMIN.value, is_active=True))
+
+    target_email = f"{_uid('spoof')}@guard.io"
+    raw_token = secrets.token_urlsafe(32)
+    inv = Invitation(
+        company_id=company.id,
+        created_by_id=admin_user.id,
+        email=target_email,
+        role=UserRole.EMPLOYEE.value,
+        token_hash=Invitation.hash_token(raw_token),
+        status=InvitationStatus.PENDING.value,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=3),
+    )
+    db.session.add(inv)
+    db.session.commit()
+
+    # User enters 'Super Admin' / 'Accountant' as custom designation under other_custom
+    res = client.post('/api/auth/register-universal', json={
+        'full_name': 'Ravi Title',
+        'email': target_email,
+        'phone': '+919876500099',
+        'phone_country': 'IN',
+        'password': 'SafeUser#2026',
+        'confirm_password': 'SafeUser#2026',
+        'selected_role_key': 'other_custom',
+        'user_designation': 'Company Admin & Accountant',
+        'industry_key': 'retail',
+        'registration_type': 'join_company',
+        'invitation_token': raw_token,
+        'terms_accepted': True,
+    })
+    assert res.status_code == 201
+    data = res.get_json()
+    assert data['user']['role'] == 'EMPLOYEE'
+    assert data['user']['user_designation'] == 'Company Admin & Accountant'
+    assert data['user']['registration_status'] == 'pending_role_assignment'
+    assert data['role_review_required'] is True
+
+
+def test_geo_location_cascade_and_pin_validation(client):
+    """Verify Country -> State (28 states + 8 UTs) -> District -> City -> PIN validation."""
+    st_res = client.get('/api/geo/states?country=India')
+    assert st_res.status_code == 200
+    st_data = st_res.get_json()
+    assert st_data['total'] == 36
+    state_names = {s['name']: s['type'] for s in st_data['states']}
+    assert state_names.get('Uttarakhand') == 'State'
+    assert state_names.get('Ladakh') == 'Union Territory'
+    assert state_names.get('Delhi') == 'Union Territory'
+
+    # Dependent districts for Uttarakhand
+    dist_res = client.get('/api/geo/districts?country=India&state=Uttarakhand')
+    assert dist_res.status_code == 200
+    districts = dist_res.get_json()['districts']
+    assert 'Nainital' in districts
+    assert 'Dehradun' in districts
+    assert len(districts) == 13
+
+    # Dependent cities for Nainital, Uttarakhand
+    city_res = client.get('/api/geo/cities?country=India&state=Uttarakhand&district=Nainital')
+    assert city_res.status_code == 200
+    cities = city_res.get_json()['cities']
+    assert 'Haldwani' in cities
+
+    # Reject cross-state district lookup
+    bad_city_res = client.get('/api/geo/cities?country=India&state=Maharashtra&district=Nainital')
+    assert bad_city_res.status_code == 200
+    assert bad_city_res.get_json()['valid_district'] is False
+    assert bad_city_res.get_json()['cities'] == []
+
+    # PIN validations: incomplete / non-numeric / mismatch / valid verified
+    pin_bad_alpha = client.get('/api/geo/validate-pincode?country=India&state=Uttarakhand&district=Nainital&pincode=2631AB')
+    assert pin_bad_alpha.status_code == 400
+    assert pin_bad_alpha.get_json()['verified'] is False
+
+    pin_short = client.get('/api/geo/validate-pincode?country=India&state=Uttarakhand&district=Nainital&pincode=263')
+    assert pin_short.status_code == 400
+
+    pin_mismatch = client.get('/api/geo/validate-pincode?country=India&state=Uttarakhand&district=Nainital&pincode=110001')
+    assert pin_mismatch.status_code == 400
+    assert pin_mismatch.get_json()['verification_status'] == 'mismatch'
+
+    pin_ok = client.get('/api/geo/validate-pincode?country=India&state=Uttarakhand&district=Nainital&city=Haldwani&pincode=263139')
+    assert pin_ok.status_code == 200
+    assert pin_ok.get_json()['verified'] is True
+    assert pin_ok.get_json()['matched_state'] == 'Uttarakhand'
+    assert pin_ok.get_json()['matched_district'] == 'Nainital'
+
+
+def test_custom_employee_count_and_structured_location_persistence(client):
+    """Verify Custom Employee Count, negative/zero rejection, location cross-validation, and DB storage."""
+    email_base = f"{_uid('uk_co')}@himalayatech.io"
+
+    # Reject invalid custom employee count (0 / decimal / negative)
+    for bad_count in (0, -10, '12.5', 'abc'):
+        res_bad = client.post('/api/auth/register-universal', json={
+            'full_name': 'Mohan Bisht',
+            'email': email_base,
+            'phone': '+919876540001',
+            'phone_country': 'IN',
+            'password': 'ValidPass#2026',
+            'confirm_password': 'ValidPass#2026',
+            'selected_role_key': 'company_owner',
+            'industry_key': 'it_software',
+            'registration_type': 'new_company',
+            'company_name': _uid('Himalaya Tech'),
+            'company_size': 'custom',
+            'company_size_category': 'Custom Employee Count',
+            'total_employee_count': bad_count,
+            'country': 'India',
+            'state': 'Uttarakhand',
+            'district': 'Nainital',
+            'city': 'Haldwani',
+            'pincode': '263139',
+            'terms_accepted': True,
+        })
+        assert res_bad.status_code == 400
+
+    # Reject mismatched district from another state
+    res_bad_dist = client.post('/api/auth/register-universal', json={
+        'full_name': 'Mohan Bisht',
+        'email': email_base,
+        'phone': '+919876540001',
+        'phone_country': 'IN',
+        'password': 'ValidPass#2026',
+        'confirm_password': 'ValidPass#2026',
+        'selected_role_key': 'company_owner',
+        'industry_key': 'it_software',
+        'registration_type': 'new_company',
+        'company_name': _uid('Himalaya Tech'),
+        'company_size_category': '51-200 employees',
+        'country': 'India',
+        'state': 'Uttarakhand',
+        'district': 'Mumbai',
+        'city': 'Haldwani',
+        'pincode': '263139',
+        'terms_accepted': True,
+    })
+    assert res_bad_dist.status_code == 400
+
+    # Valid registration with Custom Employee Count = 3500 & full Uttarakhand / Nainital / Haldwani / 263139
+    res_ok = client.post('/api/auth/register-universal', json={
+        'full_name': 'Mohan Bisht',
+        'email': email_base,
+        'phone': '+919876540001',
+        'phone_country': 'IN',
+        'password': 'ValidPass#2026',
+        'confirm_password': 'ValidPass#2026',
+        'selected_role_key': 'company_owner',
+        'industry_key': 'it_software',
+        'registration_type': 'new_company',
+        'company_name': _uid('Himalaya Tech'),
+        'company_size': '3500',
+        'company_size_category': 'Custom Employee Count',
+        'total_employee_count': 3500,
+        'country': 'India',
+        'state': 'Uttarakhand',
+        'district': 'Nainital',
+        'city': 'Haldwani',
+        'pincode': '263139',
+        'company_address': 'Plot 14, Industrial Estate, Nainital Road',
+        'terms_accepted': True,
+    })
+    assert res_ok.status_code == 201
+    comp = Company.query.get(res_ok.get_json()['company']['id'])
+    assert comp.company_size_category == 'Custom Employee Count'
+    assert comp.total_employee_count == 3500
+    assert comp.country == 'India'
+    assert comp.state == 'Uttarakhand'
+    assert comp.district == 'Nainital'
+    assert comp.city == 'Haldwani'
+    assert comp.pincode == '263139'
+    assert comp.company_address == 'Plot 14, Industrial Estate, Nainital Road'
+
+    reg_req = RegistrationRequest.query.filter_by(company_id=comp.id).first()
+    assert reg_req.company_size_category == 'Custom Employee Count'
+    assert reg_req.total_employee_count == 3500
+    assert reg_req.district == 'Nainital'
+    assert reg_req.pincode == '263139'
+
+
+def test_registration_phone_validation_rejects_emails_and_invalid_inputs(client):
+    """Verify backend enforces strict phone validation rejecting empty, emails, alphas, specials, incomplete, duplicate code, and overlong inputs."""
+    invalid_phones = [
+        '',                          # empty
+        'user@company.com',          # email
+        '+91user@company.com',       # email with prefix
+        'abcdefghij',                # alphabets
+        '+9198765CALL',              # vanity alphas
+        '98765-43210!',              # special chars
+        '98765 43210',               # internal space
+        '98765',                     # incomplete Indian number
+        '1234567890',                # invalid Indian leading digit
+        '+91919876543210',           # duplicate country code
+        '+91987654321099',           # overlong
+    ]
+    for bad_phone in invalid_phones:
+        res = client.post('/api/auth/register-universal', json={
+            'full_name': 'Phone Validator',
+            'email': f"{_uid('ph')}@valid.io",
+            'phone': bad_phone,
+            'phone_country': 'IN',
+            'password': 'ValidPass#2026',
+            'confirm_password': 'ValidPass#2026',
+            'selected_role_key': 'company_owner',
+            'industry_key': 'it_software',
+            'registration_type': 'new_company',
+            'company_name': _uid('PhoneTestCo'),
+            'country': 'India',
+            'state': 'Uttarakhand',
+            'district': 'Nainital',
+            'city': 'Haldwani',
+            'pincode': '263139',
+            'terms_accepted': True,
+        })
+        assert res.status_code == 400, f"Expected 400 for bad phone '{bad_phone}', got {res.status_code}"
+
+
+def test_email_verification_complete_workflow_and_smtp_dispatch(client, app, monkeypatch):
+    """Test SMTP MIME To header, unconfigured truthfulness, cooldown, invalid/expired/reused tokens, and no approval bypass."""
+    from email import message_from_string
+    from email.header import decode_header, make_header
+    from app.services.email_service import EmailService
+
+    def _decode_mime_body(mime_msg):
+        chunks = []
+        for part in mime_msg.walk():
+            if not part.is_multipart():
+                raw_bytes = part.get_payload(decode=True)
+                if raw_bytes:
+                    chunks.append(raw_bytes.decode('utf-8', errors='replace'))
+        return "\n".join(chunks)
+
+    sa = _ensure_super_admin()
+    sent_messages = []
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=15):
+            self.host = host
+            self.port = port
+        def starttls(self):
+            pass
+        def login(self, user, pwd):
+            pass
+        def sendmail(self, sender, recipients, msg_str):
+            sent_messages.append({'sender': sender, 'recipients': recipients, 'raw': msg_str})
+            return {}
+        def quit(self):
+            pass
+
+    # 1. Verify truthful response when no email provider is configured
+    monkeypatch.setitem(app.config, 'ALLOW_LIVE_EMAIL_IN_TESTS', True)
+    monkeypatch.setitem(app.config, 'SMTP_HOST', None)
+    monkeypatch.setitem(app.config, 'SMTP_USERNAME', None)
+    monkeypatch.setitem(app.config, 'SMTP_PASSWORD', None)
+    monkeypatch.setitem(app.config, 'RESEND_API_KEY', None)
+    monkeypatch.setitem(app.config, 'SENDGRID_API_KEY', None)
+
+    unconf = EmailService.send_verification_email('founder@acme.io', 'tok123', company_name='Acme Co', recipient_name='Asha')
+    assert unconf['delivered'] is False
+    assert unconf['provider_configured'] is False
+    assert unconf['mode'] == 'unconfigured'
+
+    # 2. Configure SMTP and dispatch during company registration
+    monkeypatch.setitem(app.config, 'SMTP_HOST', 'smtp.gmail.com')
+    monkeypatch.setitem(app.config, 'SMTP_PORT', 587)
+    monkeypatch.setitem(app.config, 'SMTP_USERNAME', 'sender@gmail.com')
+    monkeypatch.setitem(app.config, 'SMTP_PASSWORD', 'app-password-placeholder')
+    monkeypatch.setitem(app.config, 'MAIL_FROM', 'sender@gmail.com')
+    monkeypatch.setattr('smtplib.SMTP', DummySMTP)
+
+    reg_email = f"{_uid('founder')}@verifycorp.io"
+    reg_res = client.post('/api/auth/register-universal', json={
+        'full_name': 'Meera Rawat',
+        'email': reg_email,
+        'phone': '+919876543210',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'company_owner',
+        'industry_key': 'it_software',
+        'registration_type': 'new_company',
+        'company_name': _uid('VerifyCorp'),
+        'country': 'India',
+        'state': 'Uttarakhand',
+        'district': 'Nainital',
+        'city': 'Haldwani',
+        'pincode': '263139',
+        'terms_accepted': True,
+    })
+    assert reg_res.status_code == 201
+    reg_json = reg_res.get_json()
+    comp_id = reg_json['company']['id']
+    user_id = reg_json['user']['id']
+    assert reg_json['email_status']['delivered'] is True
+    assert reg_json['statuses'] == {'email': 'Pending', 'company': 'Pending Review', 'workspace': 'Inactive'}
+
+    assert len(sent_messages) == 1
+    parsed_mime = message_from_string(sent_messages[0]['raw'])
+    assert parsed_mime['To'] == reg_email
+    assert str(make_header(decode_header(parsed_mime['Subject']))) == 'Verify Your Email Address — VeriQ'
+    assert reg_email in sent_messages[0]['recipients']
+    decoded_body = _decode_mime_body(parsed_mime)
+    assert 'Verify Email Address' in decoded_body
+
+    # Extract token from email URL
+    import re as _re
+    m = _re.search(r'/verify-email\?token=([A-Za-z0-9_\-]+)', decoded_body)
+    assert m, 'Verification URL token missing from email body'
+    emailed_token = m.group(1)
+
+    # Confirm token was stored hashed, not raw
+    tok_row = EmailVerificationToken.query.filter_by(user_id=user_id, is_consumed=False).first()
+    assert tok_row is not None
+    assert tok_row.token_hash != emailed_token
+    assert tok_row.token_hash == EmailVerificationToken.hash_token(emailed_token)
+
+    # 3. Super Admin approval CANNOT bypass pending email verification
+    client.post('/api/auth/login', json={'email': sa.email, 'password': 'PlatformAdmin#2026!'})
+    bypass_res = client.post(f'/api/super-admin/companies/{comp_id}/approve', json={'reason': 'Attempt bypass'})
+    assert bypass_res.status_code == 400
+    assert bypass_res.get_json()['code'] == 'EMAIL_VERIFICATION_REQUIRED'
+    client.post('/api/auth/logout')
+
+    # 4. Resend cooldown enforced (<60s -> 429)
+    res_spam = client.post('/api/auth/resend-verification', json={'email': reg_email})
+    assert res_spam.status_code == 429
+    assert res_spam.get_json()['retry_after_seconds'] >= 1
+
+    # Advance created_at back 61 seconds so resend succeeds cleanly
+    tok_row.created_at = datetime.now(timezone.utc) - timedelta(seconds=61)
+    db.session.commit()
+    res_resend = client.post('/api/auth/resend-verification', json={'email': reg_email})
+    assert res_resend.status_code == 200
+    assert len(sent_messages) == 2
+
+    # Old token invalidated after resend -> rejected
+    res_old = client.post('/api/auth/verify-email', json={'token': emailed_token})
+    assert res_old.status_code == 400
+
+    # Invalid token rejected
+    assert client.post('/api/auth/verify-email', json={'token': 'invalid-fake-token'}).status_code == 400
+
+    # Expired token rejected with Expired status
+    m2 = _re.search(r'/verify-email\?token=([A-Za-z0-9_\-]+)', _decode_mime_body(message_from_string(sent_messages[1]['raw'])))
+    resent_token = m2.group(1)
+    resent_row = EmailVerificationToken.query.filter_by(user_id=user_id, is_consumed=False).first()
+    resent_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db.session.commit()
+    res_expired = client.post('/api/auth/verify-email', json={'token': resent_token})
+    assert res_expired.status_code == 400
+    assert res_expired.get_json()['email_status'] == 'Expired'
+
+    # Restore valid expiration -> verify succeeds, yet Company remains Pending Review and Workspace Inactive!
+    resent_row.expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    db.session.commit()
+    res_ok = client.post('/api/auth/verify-email', json={'token': resent_token})
+    assert res_ok.status_code == 200
+    ok_data = res_ok.get_json()
+    assert ok_data['statuses'] == {'email': 'Verified', 'company': 'Pending Review', 'workspace': 'Inactive'}
+
+    # Reused token rejected
+    res_reused = client.post('/api/auth/verify-email', json={'token': resent_token})
+    assert res_reused.status_code == 400
+
+    # 5. Super Admin approval after email verification activates Workspace
+    client.post('/api/auth/login', json={'email': sa.email, 'password': 'PlatformAdmin#2026!'})
+    app_ok = client.post(f'/api/super-admin/companies/{comp_id}/approve', json={'reason': 'Verified'})
+    assert app_ok.status_code == 200
+    comp_dict = app_ok.get_json()['company']
+    assert comp_dict['email_status'] == 'Verified'
+    assert comp_dict['company_status'] == 'Approved'
+    assert comp_dict['workspace_status'] == 'Active'
