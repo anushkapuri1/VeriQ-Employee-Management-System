@@ -1,7 +1,8 @@
-import React from 'react';
-import { Building2, Users, MapPin, Hash, Globe, Loader2 } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Building2, Users, MapPin, Hash, Globe, Loader2, CheckCircle2 } from 'lucide-react';
 import CountrySelect from '../ui/CountrySelect';
 import SearchableSelect from '../ui/SearchableSelect';
+import { validateCompanyName } from '../../utils/validators';
 
 export default function CompanyOwnerOrganizationForm({
   companyName,
@@ -58,6 +59,18 @@ export default function CompanyOwnerOrganizationForm({
   errors,
   setErrors,
 }) {
+  const [companyNameTouched, setCompanyNameTouched] = useState(false);
+  const liveCompanyCheck = useMemo(() => {
+    if (!companyName) return { valid: false, incomplete: true, message: '' };
+    return validateCompanyName(companyName);
+  }, [companyName]);
+  const showCompanyError = Boolean(
+    errors.companyName ||
+    (companyName && !liveCompanyCheck.valid && (companyNameTouched || !liveCompanyCheck.incomplete))
+  );
+  const showCompanyValid = Boolean(companyName && !errors.companyName && liveCompanyCheck.valid);
+  const companyErrorMsg = errors.companyName || (showCompanyError ? liveCompanyCheck.message : '');
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" data-testid="company-owner-org-form">
       {/* Row 1: Company Name | Industry */}
@@ -65,18 +78,33 @@ export default function CompanyOwnerOrganizationForm({
         <label htmlFor="company-name-input" className="block text-xs font-semibold">
           Company Name <span className="text-rose-500">*</span>
         </label>
-        <input
-          id="company-name-input"
-          type="text"
-          value={companyName}
-          onChange={(e) => {
-            setCompanyName(e.target.value);
-            if (errors.companyName) setErrors((p) => ({ ...p, companyName: '' }));
-          }}
-          placeholder="e.g. ABC Technologies Pvt. Ltd."
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-        />
-        {errors.companyName && <p className="text-xs text-rose-500">{errors.companyName}</p>}
+        <div className="relative">
+          <input
+            id="company-name-input"
+            name="veriq_org_name"
+            type="text"
+            autoComplete="off"
+            value={companyName}
+            onChange={(e) => {
+              setCompanyName(e.target.value);
+              if (errors.companyName) setErrors((p) => ({ ...p, companyName: '' }));
+            }}
+            onBlur={() => setCompanyNameTouched(true)}
+            aria-invalid={showCompanyError}
+            placeholder="Enter company name"
+            className={`w-full pl-3.5 pr-9 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 ${
+              showCompanyError
+                ? 'border-rose-500 focus:ring-rose-500'
+                : showCompanyValid
+                ? 'border-[#138A83] dark:border-[#55C7BA] focus:ring-[#138A83]'
+                : 'border-[#DCE5F2] dark:border-[#2A3B58] focus:ring-[#356AE6]'
+            }`}
+          />
+          {showCompanyValid && (
+            <CheckCircle2 className="w-4 h-4 text-[#138A83] dark:text-[#55C7BA] absolute right-3 top-3 pointer-events-none" />
+          )}
+        </div>
+        {showCompanyError && companyErrorMsg && <p className="text-xs text-rose-500">{companyErrorMsg}</p>}
       </div>
 
       <div className="space-y-1">
@@ -129,7 +157,9 @@ export default function CompanyOwnerOrganizationForm({
                 setErrors((p) => ({ ...p, customEmployeeCount: '' }));
               }
             }}
-            placeholder="e.g. 3500"
+            placeholder="Enter total number of employees"
+            autoComplete="off"
+            name="veriq_org_emp_count"
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
           />
           {errors.customEmployeeCount && (
@@ -244,7 +274,9 @@ export default function CompanyOwnerOrganizationForm({
                 setManualCity(e.target.value);
                 if (errors.manualCity) setErrors((p) => ({ ...p, manualCity: '' }));
               }}
-              placeholder="Enter city or town name manually"
+              placeholder="Enter city or town name"
+              autoComplete="off"
+              name="veriq_org_manual_city"
               className="w-full px-3.5 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
             />
             {errors.manualCity && <p className="text-xs text-rose-500">{errors.manualCity}</p>}
@@ -261,16 +293,19 @@ export default function CompanyOwnerOrganizationForm({
           <Hash className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
           <input
             id="pincode-input"
+            name="veriq_org_pincode"
             type="text"
+            autoComplete="off"
             inputMode={companyCountry === 'India' ? 'numeric' : 'text'}
             maxLength={companyCountry === 'India' ? 6 : 12}
             value={pincode}
             onChange={(e) => {
-              const val = e.target.value;
-              setPincode(val);
+              const rawVal = e.target.value;
+              const nextVal = companyCountry === 'India' ? rawVal.replace(/\D/g, '').slice(0, 6) : rawVal;
+              setPincode(nextVal);
               if (errors.pincode) setErrors((p) => ({ ...p, pincode: '' }));
             }}
-            placeholder={companyCountry === 'India' ? 'e.g. 263139 (6 digits)' : 'Postal / ZIP Code'}
+            placeholder={companyCountry === 'India' ? 'Enter 6-digit PIN code' : 'Enter postal code'}
             className={`w-full pl-9 pr-8 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#356AE6] ${
               errors.pincode || pinValidation?.verification_status === 'mismatch'
                 ? 'border-rose-500'
@@ -304,12 +339,21 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="company-contact-input"
+          name="veriq_org_contact_ref"
           type="tel"
+          inputMode="numeric"
+          autoComplete="new-password"
+          maxLength={15}
           value={contactNumber}
-          onChange={(e) => setContactNumber(e.target.value)}
-          placeholder={userPhone || '+919876543210'}
+          onChange={(e) => {
+            const digitsOnly = e.target.value.replace(/[^\d+]/g, '');
+            setContactNumber(digitsOnly);
+            if (errors.contactNumber) setErrors((p) => ({ ...p, contactNumber: '' }));
+          }}
+          placeholder="Enter company contact number"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
+        {errors.contactNumber && <p className="text-xs text-rose-500">{errors.contactNumber}</p>}
       </div>
 
       {/* Row 6: Company Address */}
@@ -319,10 +363,12 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="company-address-input"
+          name="veriq_org_addr_ref"
           type="text"
+          autoComplete="off"
           value={address}
           onChange={(e) => setAddress(e.target.value)}
-          placeholder="Street / Business Park / Building / Floor"
+          placeholder="Enter registered company address"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
       </div>
@@ -334,10 +380,15 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="official-company-email"
+          name="veriq_org_mail_ref"
           type="email"
+          autoComplete="new-password"
           value={officialEmail}
-          onChange={(e) => setOfficialEmail(e.target.value)}
-          placeholder={userEmail || 'info@company.com'}
+          onChange={(e) => {
+            setOfficialEmail(e.target.value);
+            if (errors.officialEmail) setErrors((p) => ({ ...p, officialEmail: '' }));
+          }}
+          placeholder="Enter official company email"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
         {errors.officialEmail && <p className="text-xs text-rose-500">{errors.officialEmail}</p>}
@@ -351,10 +402,12 @@ export default function CompanyOwnerOrganizationForm({
           <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
           <input
             id="company-website-input"
+            name="veriq_org_site_ref"
             type="url"
+            autoComplete="off"
             value={website}
             onChange={(e) => setWebsite(e.target.value)}
-            placeholder="https://company.com"
+            placeholder="Enter website URL (optional)"
             className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
           />
         </div>
@@ -367,10 +420,15 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="owner-name-input"
+          name="veriq_org_owner_ref"
           type="text"
+          autoComplete="off"
           value={ownerName}
-          onChange={(e) => setOwnerName(e.target.value)}
-          placeholder={userFullName || 'Full Name'}
+          onChange={(e) => {
+            setOwnerName(e.target.value);
+            if (errors.ownerName) setErrors((p) => ({ ...p, ownerName: '' }));
+          }}
+          placeholder="Enter owner or representative name"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
         {errors.ownerName && <p className="text-xs text-rose-500">{errors.ownerName}</p>}
@@ -382,10 +440,12 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="rep-title-input"
+          name="veriq_org_rep_title_ref"
           type="text"
+          autoComplete="off"
           value={repTitle}
           onChange={(e) => setRepTitle(e.target.value)}
-          placeholder={userDesignation || 'Founder / Director'}
+          placeholder="Enter representative designation"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
       </div>
@@ -397,10 +457,12 @@ export default function CompanyOwnerOrganizationForm({
         </label>
         <input
           id="owner-email-input"
+          name="veriq_org_owner_mail_ref"
           type="email"
+          autoComplete="new-password"
           value={ownerEmail}
           onChange={(e) => setOwnerEmail(e.target.value)}
-          placeholder={userEmail || 'owner@company.com'}
+          placeholder="Enter owner or representative email"
           className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
         />
       </div>

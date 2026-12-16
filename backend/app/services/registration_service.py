@@ -427,6 +427,68 @@ def _validate_full_name(full_name: str):
     return True, ''
 
 
+VALID_ORG_NO_VOWEL_ABBR = {
+    'pvt', 'ltd', 'llp', 'llc', 'inc', 'plc', 'gmbh', 'co', 'corp', 'mgmt',
+    'hldg', 'mfg', 'intl', 'trdg', 'ind', 'grp', 'sys', 'sol', 'srv', 'svcs',
+    'tcs', 'ibm', 'hcl', 'kpmg', 'hsbc', 'hdfc', 'bhel', 'ntpc', 'ongc', 'dlf',
+    'itc', 'drdo', 'isro', 'bsnl', 'mtnl', 'nsdl', 'cdsl', 'nse', 'bse', 'sbi',
+    'pnb', 'lic', 'dr', 'mr', 'st', 'sr', 'jr',
+}
+VALID_COMPANY_2_CODAS = VALID_2_CODAS | {'tm'}
+PLACEHOLDER_COMPANY_WORDS = {
+    'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
+    'undefined', 'sample', 'unknown', 'noname', 'test', 'testing', 'demo',
+    'foo', 'bar', 'baz',
+}
+
+
+def _validate_company_name(company_name: str):
+    if not company_name or not company_name.strip():
+        return False, 'Company name is required.'
+    normalized = re.sub(r'\s+', ' ', company_name.strip())
+    if len(normalized) < 2 or len(normalized) > 150:
+        return False, 'Company name must be between 2 and 150 characters.'
+    if re.search(r'[<>]|script|javascript:', normalized, re.IGNORECASE):
+        return False, 'Company name contains invalid characters.'
+    if not re.search(r'[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]', normalized):
+        return False, 'Company name must contain alphabetical characters.'
+    if re.search(r'(.)\1{2,}', re.sub(r'\d', '', normalized), re.IGNORECASE):
+        return False, 'Company name cannot contain 3 or more repeated identical letters.'
+    if normalized.lower() in {'abc', 'xyz', 'company', 'org', 'organization'}:
+        return False, 'Please enter your real registered company name.'
+
+    words = [w for w in normalized.split(' ') if w]
+    for raw_w in words:
+        for sub in re.split(r"[-'’\.&,/_()]+", raw_w):
+            core = sub.strip()
+            if not core or re.search(r'\d', core):
+                continue
+            folded = _fold_ascii_letters(core)
+            if folded in PLACEHOLDER_COMPANY_WORDS:
+                return False, f"'{core}' is not a valid company name."
+            if any(run in folded for run in KEYBOARD_MASH_RUNS):
+                return False, f"'{core}' does not look like a real company name."
+            if folded in VALID_ORG_NO_VOWEL_ABBR:
+                continue
+            if len(folded) >= 3 and not VOWEL_RE.search(folded):
+                return False, f"Please enter a valid company name — '{core}' does not look like a real name."
+            if len(folded) >= 4:
+                stem = folded[:-1] if (folded.endswith('s') and not folded.endswith('ss') and len(folded) >= 4) else folded
+                if stem != 'paytm' and not stem.endswith('tm'):
+                    ok, _ = _validate_name_token(stem)
+                    if not ok:
+                        return False, f"Please enter a valid company name — '{core}' does not look like a real name."
+                # Even for *tm endings, still check consonant runs cleanly
+                for m in re.finditer(r'[^aeiouy]+', stem):
+                    run = m.group(0)
+                    if run == 'tm':
+                        continue
+                    if len(run) >= 5 or len(_collapse_consonant_units(run)) >= 4:
+                        return False, f"Please enter a valid company name — '{core}' does not look like a real name."
+
+    return True, ''
+
+
 def _normalize_country_iso(raw_country: str) -> str:
     c = (raw_country or 'IN').strip()
     if len(c) == 2:
@@ -610,6 +672,9 @@ class RegistrationService:
 
         if not company_name or len(company_name) < 2:
             return {'error': 'Company name must be at least 2 characters.'}, 400
+        comp_ok, comp_err = _validate_company_name(company_name)
+        if not comp_ok:
+            return {'error': comp_err}, 400
         comp_email_res = EmailService.verify_email_domain(official_email, check_dns=True)
         if not comp_email_res.get('valid'):
             return {'error': comp_email_res.get('message') or 'Official company email domain is invalid.'}, 400

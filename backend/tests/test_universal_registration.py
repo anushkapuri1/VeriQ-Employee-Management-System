@@ -1,3 +1,4 @@
+import os
 import uuid
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -1190,3 +1191,68 @@ def test_role_based_dynamic_onboarding_and_security(client):
     assert res_adm.get_json()['user']['role'] == 'COMPANY_ADMIN'
     assert Company.query.count() == comp_count_before
     client.post('/api/auth/logout')
+
+
+def test_company_name_validation_and_vercel_preview_cors(client, app):
+    """
+    Verifies:
+    - Invalid/gibberish company names ('djvn', 'dxfb', 'scodvpdifodvk', 'aaaa', 'asdf', 'test') are rejected with 400.
+    - Legitimate real company names (Indian, pluralized, corporate acronyms, Pvt. Ltd.) pass cleanly.
+    - Vercel preview deployment Origin headers receive Access-Control-Allow-Origin when production Vercel origin is configured.
+    """
+    from app.services.registration_service import _validate_company_name
+    for bad_comp in ['djvn', 'dxfb', 'scodvpdifodvk', 'fhvnsdf', 'aaaa', 'asdf', 'qwerty', 'test', '123456', 'djvn pvt ltd']:
+        ok, _ = _validate_company_name(bad_comp)
+        assert not ok, f"Expected gibberish company name '{bad_comp}' to fail"
+        res = client.post('/api/auth/register-universal', json={
+            'full_name': 'Anushka Puri',
+            'email': 'validperson@gmail.com',
+            'phone': '+919876543210',
+            'phone_country': 'IN',
+            'password': 'StrongPass#2026',
+            'confirm_password': 'StrongPass#2026',
+            'selected_role_key': 'company_owner',
+            'industry_key': 'it_software',
+            'registration_type': 'new_company',
+            'company_name': bad_comp,
+            'country': 'India',
+            'state': 'Uttarakhand',
+            'district': 'Nainital',
+            'city': 'Haldwani',
+            'pincode': '263139',
+            'terms_accepted': True,
+        })
+        assert res.status_code == 400
+
+    for good_comp in [
+        'Avantara Hotels Pvt. Ltd.', 'ABC Technologies Pvt. Ltd.', 'TCS', 'KPMG', 'IBM',
+        'Paytm Payments Bank', "Dr. Reddy's Labs", 'Kumaon Organics Pvt. Ltd.',
+        'Oyo Rooms', 'Bharat Electronics', 'Zomato', 'Initech Solutions',
+    ]:
+        ok, msg = _validate_company_name(good_comp)
+        assert ok, f"Expected valid company name '{good_comp}' to pass, got: {msg}"
+
+    # Verify Vercel preview Origin regex derivation matches project-scoped preview URLs cleanly
+    prev_origins = os.environ.get('CORS_ALLOWED_ORIGINS')
+    prev_fb = os.environ.get('FRONTEND_BASE_URL')
+    try:
+        from app import create_app
+        os.environ['CORS_ALLOWED_ORIGINS'] = 'https://veri-q-employee-management-system.vercel.app'
+        os.environ['FRONTEND_BASE_URL'] = 'https://veri-q-employee-management-system.vercel.app'
+        cors_app = create_app('testing')
+        with cors_app.test_client() as tc:
+            resp = tc.get(
+                '/api/geo/states?country=India',
+                headers={'Origin': 'https://veri-q-employee-management-system-bo0rl5s3h-anushka-b0ad.vercel.app'},
+            )
+            assert resp.status_code == 200
+            assert resp.headers.get('Access-Control-Allow-Origin') == 'https://veri-q-employee-management-system-bo0rl5s3h-anushka-b0ad.vercel.app'
+    finally:
+        if prev_origins is None:
+            os.environ.pop('CORS_ALLOWED_ORIGINS', None)
+        else:
+            os.environ['CORS_ALLOWED_ORIGINS'] = prev_origins
+        if prev_fb is None:
+            os.environ.pop('FRONTEND_BASE_URL', None)
+        else:
+            os.environ['FRONTEND_BASE_URL'] = prev_fb

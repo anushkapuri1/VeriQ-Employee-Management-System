@@ -1,4 +1,6 @@
 import os
+import re
+from urllib.parse import urlparse
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_login import LoginManager
@@ -48,13 +50,43 @@ def create_app(config_name=None):
     def unauthorized():
         return jsonify({'error': 'Authentication required. Please log in.', 'code': 'UNAUTHORIZED'}), 401
 
-    # Configure CORS for Vite Frontend (dev & production)
-    configured_origins = list(app.config.get('CORS_ALLOWED_ORIGINS') or [])
-    for candidate in (app.config.get('FRONTEND_BASE_URL'), app.config.get('FRONTEND_URL')):
-        if candidate:
-            clean = candidate.rstrip('/')
-            if clean not in configured_origins:
-                configured_origins.append(clean)
+    # Configure CORS for Vite Frontend (dev & production, including project-scoped Vercel previews)
+    configured_origins = []
+    vercel_slug_patterns = set()
+
+    def _register_origin(raw_val: str):
+        if not raw_val:
+            return
+        clean = raw_val.strip().rstrip('/')
+        parsed = urlparse(clean)
+        if parsed.scheme and parsed.netloc:
+            clean = f"{parsed.scheme}://{parsed.netloc}"
+        if clean and clean not in configured_origins:
+            configured_origins.append(clean)
+            host = (parsed.netloc or clean.replace('https://', '').replace('http://', '')).lower()
+            if host.endswith('.vercel.app') and parsed.scheme == 'https':
+                slug = host[:-len('.vercel.app')]
+                # Extract base project name before preview hash if present
+                base_slug = re.split(r'-[a-z0-9]{9}-[a-z0-9-]+$', slug)[0]
+                if base_slug:
+                    vercel_slug_patterns.add(
+                        re.compile(rf"^https://{re.escape(base_slug)}(?:-[a-z0-9-]+)*\.vercel\.app$")
+                    )
+
+    for origin in (app.config.get('CORS_ALLOWED_ORIGINS') or []):
+        _register_origin(origin)
+    for raw_env in (os.environ.get('CORS_ALLOWED_ORIGINS') or '').split(','):
+        if raw_env.strip():
+            _register_origin(raw_env)
+    for candidate in (
+        app.config.get('FRONTEND_BASE_URL'),
+        app.config.get('FRONTEND_URL'),
+        os.environ.get('FRONTEND_BASE_URL'),
+        os.environ.get('FRONTEND_URL'),
+    ):
+        _register_origin(candidate)
+
+    configured_origins.extend(vercel_slug_patterns)
 
     if config_name != 'production':
         for dev_origin in ('http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'):

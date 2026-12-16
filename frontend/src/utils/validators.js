@@ -226,6 +226,97 @@ export function validateFullName(name) {
   return { valid: true, incomplete: false, message: '', normalized };
 }
 
+const VALID_ORG_NO_VOWEL_ABBR = new Set([
+  'pvt', 'ltd', 'llp', 'llc', 'inc', 'plc', 'gmbh', 'co', 'corp', 'mgmt',
+  'hldg', 'mfg', 'intl', 'trdg', 'ind', 'grp', 'sys', 'sol', 'srv', 'svcs',
+  'tcs', 'ibm', 'hcl', 'kpmg', 'hsbc', 'hdfc', 'bhel', 'ntpc', 'ongc', 'dlf',
+  'itc', 'drdo', 'isro', 'bsnl', 'mtnl', 'nsdl', 'cdsl', 'nse', 'bse', 'sbi',
+  'pnb', 'lic', 'dr', 'mr', 'st', 'sr', 'jr',
+]);
+const PLACEHOLDER_COMPANY_WORDS = new Set([
+  'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
+  'undefined', 'sample', 'unknown', 'noname', 'test', 'testing', 'demo',
+  'foo', 'bar', 'baz',
+]);
+
+export function validateCompanyName(name) {
+  if (!name || !name.trim()) {
+    return { valid: false, incomplete: true, message: 'Company name is required' };
+  }
+  const raw = name.trim();
+  if (/[<>]|(&lt;|&gt;|script|javascript:)/i.test(raw)) {
+    return { valid: false, incomplete: false, message: 'Company name contains invalid characters' };
+  }
+  const normalized = raw.replace(/\s+/g, ' ');
+  if (normalized.length < 2) {
+    return { valid: false, incomplete: true, message: 'Company name must be at least 2 characters' };
+  }
+  if (normalized.length > 150) {
+    return { valid: false, incomplete: false, message: 'Company name cannot exceed 150 characters' };
+  }
+  if (!/[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(normalized)) {
+    return { valid: false, incomplete: false, message: 'Company name must contain alphabetical characters' };
+  }
+  const lettersOnly = normalized.replace(/\d/g, '');
+  if (/(.)\1{2,}/i.test(lettersOnly)) {
+    return { valid: false, incomplete: false, message: 'Company name cannot contain 3 or more repeated identical letters' };
+  }
+  if (['abc', 'xyz', 'company', 'org', 'organization'].includes(normalized.toLowerCase())) {
+    return { valid: false, incomplete: false, message: 'Please enter your real registered company name' };
+  }
+
+  const words = normalized.split(' ').filter(Boolean);
+  for (const rawW of words) {
+    const subs = rawW.split(/[-'’\.&,/_()]+/);
+    for (const sub of subs) {
+      const core = sub.trim();
+      if (!core || /\d/.test(core)) continue;
+      const folded = foldAsciiLetters(core);
+      if (PLACEHOLDER_COMPANY_WORDS.has(folded)) {
+        return { valid: false, incomplete: false, message: `'${core}' is not a valid company name` };
+      }
+      if (KEYBOARD_MASH_RUNS.some((run) => folded.includes(run))) {
+        return { valid: false, incomplete: false, message: `'${core}' does not look like a real company name` };
+      }
+      if (VALID_ORG_NO_VOWEL_ABBR.has(folded)) continue;
+      if (folded.length >= 3 && !VOWEL_RE.test(folded)) {
+        return {
+          valid: false,
+          incomplete: false,
+          message: `Please enter a valid company name — '${core}' does not look like a real name`,
+        };
+      }
+      if (folded.length >= 4) {
+        const stem = folded.endsWith('s') && !folded.endsWith('ss') ? folded.slice(0, -1) : folded;
+        if (!stem.endsWith('tm')) {
+          const chk = validateNameToken(stem);
+          if (!chk.valid) {
+            return {
+              valid: false,
+              incomplete: false,
+              message: `Please enter a valid company name — '${core}' does not look like a real name`,
+            };
+          }
+        } else {
+          const runs = stem.match(/[^aeiouy]+/g) || [];
+          for (const run of runs) {
+            if (run === 'tm') continue;
+            if (run.length >= 5 || collapseConsonantUnits(run).length >= 4) {
+              return {
+                valid: false,
+                incomplete: false,
+                message: `Please enter a valid company name — '${core}' does not look like a real name`,
+              };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return { valid: true, incomplete: false, message: '', normalized };
+}
+
 /**
  * Validates Email Address:
  * - Syntax, length, dot/hyphen structure, disposable/fake domain check

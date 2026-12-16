@@ -14,12 +14,14 @@ import SearchableSelect from '../components/ui/SearchableSelect';
 import {
   getRoleRegistrationConfig,
   isNewCompanyRole,
+  INDIAN_STATES_AND_UTS_FALLBACK,
 } from '../components/registration/roleRegistrationConfig';
 import CompanyOwnerOrganizationForm from '../components/registration/CompanyOwnerOrganizationForm';
 import RoleOnboardingFields from '../components/registration/RoleOnboardingFields';
 import { getCountryByName } from '../utils/countries';
 import {
   validateFullName,
+  validateCompanyName,
   validateEmail,
   validatePassword,
   validatePhone,
@@ -432,27 +434,44 @@ export default function RegisterUniversal({ initialMode }) {
     }
   }, [urlToken]);
 
-  // Load states whenever selected Country changes
+  // Load states whenever selected Country changes (with India official fallback if API is waking up)
   useEffect(() => {
     let active = true;
-    const loadStates = async () => {
+    const countryToLoad = companyCountry || 'India';
+    const loadStates = async (attempt = 0) => {
       try {
         setLoadingStates(true);
         setStatesError('');
-        const res = await geoAPI.getStates(companyCountry || 'India');
+        const res = await geoAPI.getStates(countryToLoad);
         if (!active) return;
         const nextStates = Array.isArray(res.data?.states) ? res.data.states : [];
-        setStatesList(nextStates);
-        setHasStates(Boolean(res.data?.has_states ?? nextStates.length > 0));
+        if (nextStates.length === 0 && countryToLoad.toLowerCase() === 'india') {
+          setStatesList(INDIAN_STATES_AND_UTS_FALLBACK);
+          setHasStates(true);
+        } else {
+          setStatesList(nextStates);
+          setHasStates(Boolean(res.data?.has_states ?? nextStates.length > 0));
+        }
       } catch (err) {
         if (!active) return;
-        setStatesList([]);
-        setStatesError(err.formattedMessage || 'Could not load states/regions right now.');
+        if (countryToLoad.toLowerCase() === 'india') {
+          setStatesList(INDIAN_STATES_AND_UTS_FALLBACK);
+          setHasStates(true);
+          setStatesError('');
+        } else {
+          setStatesList([]);
+          setStatesError(err.formattedMessage || 'Could not load states/regions right now.');
+        }
+        if (attempt < 1) {
+          setTimeout(() => {
+            if (active) loadStates(attempt + 1);
+          }, 1200);
+        }
       } finally {
         if (active) setLoadingStates(false);
       }
     };
-    loadStates();
+    loadStates(0);
     return () => {
       active = false;
     };
@@ -894,8 +913,9 @@ export default function RegisterUniversal({ initialMode }) {
           : registrationType;
 
       if (effectiveMode === 'new_company') {
-        if (!companyName.trim() || companyName.trim().length < 2) {
-          nextErrors.companyName = 'Company name must be at least 2 characters';
+        const compChk = validateCompanyName(companyName);
+        if (!compChk.valid) {
+          nextErrors.companyName = compChk.message;
         }
         if (companySize === 'custom') {
           const cleanEmp = customEmployeeCount.trim();
@@ -934,11 +954,22 @@ export default function RegisterUniversal({ initialMode }) {
           nextErrors.pincode = 'Enter a valid postal code';
         }
 
-        const compEmail = officialEmail.trim() || email.trim();
-        const emailChk = validateEmail(compEmail);
-        if (!emailChk.valid) nextErrors.officialEmail = 'Valid official company email is required';
-        if (!(ownerName.trim() || fullName.trim())) {
+        if (!officialEmail.trim()) {
+          nextErrors.officialEmail = 'Official company email is required';
+        } else {
+          const emailChk = validateEmail(officialEmail.trim());
+          if (!emailChk.valid) nextErrors.officialEmail = emailChk.message;
+        }
+        if (contactNumber.trim() && contactNumber.replace(/\D/g, '').length < 7) {
+          nextErrors.contactNumber = 'Enter a valid company contact number or leave blank';
+        }
+        if (!ownerName.trim()) {
           nextErrors.ownerName = 'Owner / Authorized representative name is required';
+        } else {
+          const ownNameChk = validateFullName(ownerName);
+          if (!ownNameChk.valid && !ownNameChk.incomplete) {
+            nextErrors.ownerName = ownNameChk.message;
+          }
         }
       } else {
         if (!verifiedInvite) {
@@ -1046,12 +1077,12 @@ export default function RegisterUniversal({ initialMode }) {
         payload.pincode = pincode.trim() || undefined;
         payload.address = address.trim() || undefined;
         payload.company_address = address.trim() || undefined;
-        payload.official_email = (officialEmail.trim() || email.trim()).toLowerCase();
-        payload.contact_number = (contactNumber.trim() || formattedPhone);
+        payload.official_email = officialEmail.trim().toLowerCase();
+        if (contactNumber.trim()) payload.contact_number = contactNumber.trim();
         payload.website = website.trim() || undefined;
-        payload.owner_name = (ownerName.trim() || fullName.trim());
-        payload.owner_email = (ownerEmail.trim() || email.trim()).toLowerCase();
-        payload.authorized_rep_title = repTitle.trim() || userDesignation.trim() || undefined;
+        payload.owner_name = ownerName.trim();
+        if (ownerEmail.trim()) payload.owner_email = ownerEmail.trim().toLowerCase();
+        payload.authorized_rep_title = repTitle.trim() || undefined;
       } else {
         payload.invitation_token = verifiedInvite?.token || extractToken(inviteInput);
         if (departmentId) payload.department_id = Number(departmentId);
@@ -1330,7 +1361,7 @@ export default function RegisterUniversal({ initialMode }) {
         </aside>
 
         {/* Right Form Panel */}
-        <form onSubmit={handleSubmit} noValidate className="lg:col-span-8 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+        <form onSubmit={handleSubmit} noValidate autoComplete="off" className="lg:col-span-8 p-6 sm:p-8 flex flex-col justify-between space-y-6">
           <div className="space-y-5">
             {errors.submit && (
               <div role="alert" className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start gap-2">
@@ -1376,7 +1407,7 @@ export default function RegisterUniversal({ initialMode }) {
                                 if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: '' }));
                               }}
                               onBlur={() => setFullNameTouched(true)}
-                              placeholder="e.g. Anushka Sharma"
+                              placeholder="Enter full name"
                               aria-invalid={showNameError}
                               className={`w-full pl-10 pr-9 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 ${
                                 showNameError
@@ -1431,7 +1462,7 @@ export default function RegisterUniversal({ initialMode }) {
                                 if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
                               }}
                               onBlur={() => setEmailTouched(true)}
-                              placeholder="you@company.com"
+                              placeholder="Enter work email"
                               aria-invalid={showEmailError}
                               className={`w-full pl-10 pr-9 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 ${
                                 showEmailError
@@ -1652,11 +1683,7 @@ export default function RegisterUniversal({ initialMode }) {
                         setErrors((prev) => ({ ...prev, userDesignation: '' }));
                       }
                     }}
-                    placeholder={
-                      roleConfig.suggestedDesignations?.[0]
-                        ? `e.g. ${roleConfig.suggestedDesignations.slice(0, 3).join(', ')}`
-                        : 'e.g. Nursing Supervisor, Store Manager, Project Manager, Warehouse Manager'
-                    }
+                    placeholder="Enter specific designation (optional)"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                   {errors.userDesignation && <p className="text-xs text-rose-500">{errors.userDesignation}</p>}
@@ -1765,7 +1792,7 @@ export default function RegisterUniversal({ initialMode }) {
                       type="text"
                       value={customIndustryName}
                       onChange={(e) => setCustomIndustryName(e.target.value)}
-                      placeholder="e.g. Telecommunications, Media & Publishing, Renewable Energy"
+                      placeholder="Enter your industry name"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                     />
                     {errors.customIndustryName && <p className="text-xs text-rose-500">{errors.customIndustryName}</p>}

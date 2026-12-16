@@ -247,7 +247,7 @@ export default function RoleOnboardingFields({
                     type="text"
                     value={employeeCode}
                     onChange={(e) => setEmployeeCode(e.target.value)}
-                    placeholder={verifiedInvite.employee_code || 'e.g. EMP-104 (optional if assigned later)'}
+                    placeholder="Enter employee ID (if assigned)"
                     className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                 </div>
@@ -283,7 +283,7 @@ export default function RoleOnboardingFields({
                     type="text"
                     value={teamName}
                     onChange={(e) => setTeamName(e.target.value)}
-                    placeholder="e.g. Platform Core Team, Shift A"
+                    placeholder="Enter your team or unit"
                     className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                 </div>
@@ -316,7 +316,7 @@ export default function RoleOnboardingFields({
                     type="text"
                     value={reportingManagerName}
                     onChange={(e) => setReportingManagerName(e.target.value)}
-                    placeholder={verifiedInvite.reporting_manager_name || 'e.g. Engineering Manager Name'}
+                    placeholder="Enter reporting manager name"
                     className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                 </div>
@@ -335,7 +335,7 @@ export default function RoleOnboardingFields({
                     type="text"
                     value={auditScope}
                     onChange={(e) => setAuditScope(e.target.value)}
-                    placeholder={verifiedInvite.audit_scope || 'e.g. Payroll & Data Quality Compliance'}
+                    placeholder="Enter assigned audit scope"
                     className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                 </div>
@@ -368,7 +368,7 @@ export default function RoleOnboardingFields({
                   type="text"
                   value={userDesignation}
                   onChange={(e) => setUserDesignation(e.target.value)}
-                  placeholder={verifiedInvite.designation || `e.g. ${roleConfig.label}`}
+                  placeholder="Enter your designation"
                   className="w-full px-3 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                 />
                 {combinedSuggestedDesignations.length > 0 && (
