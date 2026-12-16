@@ -833,7 +833,8 @@ def upload_employee_document(emp_id: int):
     if size > MAX_DOC_SIZE_BYTES:
         return jsonify({'error': 'File size exceeds 5 MB limit.'}), 400
 
-    upload_dir = os.path.join(current_app.instance_path, 'uploads', f'company_{company_id}', f'emp_{employee.id}')
+    upload_root = current_app.config.get('UPLOAD_FOLDER') or os.path.join(current_app.instance_path, 'uploads')
+    upload_dir = os.path.join(upload_root, f'company_{company_id}', f'emp_{employee.id}')
     os.makedirs(upload_dir, exist_ok=True)
     safe_name = secure_filename(file.filename)
     stored_name = f"{secrets.token_hex(8)}_{safe_name}"

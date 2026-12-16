@@ -48,8 +48,10 @@ frontend/dist/
 frontend/build/
 .npm
 
-# Vite
+# Vite & Vercel
 frontend/.vite/
+.vercel/
+frontend/.vercel/
 
 # ----------------------------
 # Environment & Secrets

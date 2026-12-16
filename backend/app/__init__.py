@@ -3,6 +3,7 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_login import LoginManager
 from flask_migrate import Migrate
+from werkzeug.middleware.proxy_fix import ProxyFix
 from config import config_by_name
 from app.models.base import db
 from app.models.user import User
@@ -17,6 +18,15 @@ def create_app(config_name=None):
 
     app = Flask(__name__)
     app.config.from_object(config_by_name.get(config_name, config_by_name['default']))
+
+    if config_name == 'production' and not (app.config.get('SQLALCHEMY_DATABASE_URI') or '').startswith('postgresql'):
+        raise RuntimeError('Production deployment requires a valid PostgreSQL DATABASE_URL.')
+
+    # Honor reverse-proxy HTTPS headers on Render / load balancers
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+    upload_dir = app.config.get('UPLOAD_FOLDER') or os.path.join(app.instance_path, 'uploads')
+    os.makedirs(upload_dir, exist_ok=True)
 
     # Initialize Database & Migrations
     db.init_app(app)
@@ -38,17 +48,23 @@ def create_app(config_name=None):
     def unauthorized():
         return jsonify({'error': 'Authentication required. Please log in.', 'code': 'UNAUTHORIZED'}), 401
 
-    # Configure CORS for Vite Frontend
-    frontend_url = app.config.get('FRONTEND_BASE_URL', 'http://localhost:5173')
+    # Configure CORS for Vite Frontend (dev & production)
+    configured_origins = list(app.config.get('CORS_ALLOWED_ORIGINS') or [])
+    for candidate in (app.config.get('FRONTEND_BASE_URL'), app.config.get('FRONTEND_URL')):
+        if candidate:
+            clean = candidate.rstrip('/')
+            if clean not in configured_origins:
+                configured_origins.append(clean)
+
+    if config_name != 'production':
+        for dev_origin in ('http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'):
+            if dev_origin not in configured_origins:
+                configured_origins.append(dev_origin)
+
     CORS(
         app,
         supports_credentials=True,
-        origins=[
-            frontend_url,
-            'http://localhost:5173',
-            'http://127.0.0.1:5173',
-            'http://localhost:3000'
-        ],
+        origins=configured_origins,
         allow_headers=['Content-Type', 'Authorization', 'X-Requested-With', 'X-Request-ID'],
         methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
     )

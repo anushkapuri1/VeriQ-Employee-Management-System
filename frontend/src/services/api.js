@@ -1,7 +1,12 @@
 import axios from 'axios';
 
+const rawApiOrigin = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+const resolvedBaseURL = rawApiOrigin
+  ? (rawApiOrigin.endsWith('/api') ? rawApiOrigin : `${rawApiOrigin}/api`)
+  : '/api';
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: resolvedBaseURL,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -363,6 +368,13 @@ export const attendanceAPI = {
   getLeaveRequests: () => api.get('/attendance/leave-requests'),
   submitLeaveRequest: (data) => api.post('/attendance/leave-requests', data),
   reviewLeaveRequest: (id, data) => api.post(`/attendance/leave-requests/${id}/review`, data),
+};
+
+export const geoAPI = {
+  getStates: (country) => api.get('/geo/states', { params: { country } }),
+  getDistricts: (country, state) => api.get('/geo/districts', { params: { country, state } }),
+  getCities: (country, state, district) => api.get('/geo/cities', { params: { country, state, district } }),
+  validatePincode: (params) => api.get('/geo/validate-pincode', { params }),
 };
 
 export default api;
