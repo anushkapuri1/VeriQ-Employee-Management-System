@@ -744,6 +744,7 @@ def test_email_verification_complete_workflow_and_smtp_dispatch(client, app, mon
     monkeypatch.setitem(app.config, 'SMTP_HOST', None)
     monkeypatch.setitem(app.config, 'SMTP_USERNAME', None)
     monkeypatch.setitem(app.config, 'SMTP_PASSWORD', None)
+    monkeypatch.setitem(app.config, 'BREVO_API_KEY', None)
     monkeypatch.setitem(app.config, 'RESEND_API_KEY', None)
     monkeypatch.setitem(app.config, 'SENDGRID_API_KEY', None)
 
@@ -1256,3 +1257,126 @@ def test_company_name_validation_and_vercel_preview_cors(client, app):
             os.environ.pop('FRONTEND_BASE_URL', None)
         else:
             os.environ['FRONTEND_BASE_URL'] = prev_fb
+
+
+def test_brevo_resend_sendgrid_http_delivery_and_email_status(client, app, monkeypatch):
+    """
+    Verifies HTTPS Port-443 email providers (Brevo & Resend), safe /api/auth/email-status telemetry,
+    and Render Free Tier SMTP timeout guidance.
+    """
+    import json
+    import urllib.request
+    from app.services.email_service import EmailService
+
+    monkeypatch.setitem(app.config, 'ALLOW_LIVE_EMAIL_IN_TESTS', True)
+    monkeypatch.setitem(app.config, 'EMAIL_PROVIDER', 'auto')
+    monkeypatch.setitem(app.config, 'BREVO_API_KEY', None)
+    monkeypatch.setitem(app.config, 'RESEND_API_KEY', None)
+    monkeypatch.setitem(app.config, 'SENDGRID_API_KEY', None)
+    monkeypatch.setitem(app.config, 'SMTP_HOST', None)
+    monkeypatch.setitem(app.config, 'SMTP_USERNAME', None)
+    monkeypatch.setitem(app.config, 'SMTP_PASSWORD', None)
+
+    # 1. Unconfigured status exposes safe booleans and no secrets
+    st_unconf = client.get('/api/auth/email-status')
+    assert st_unconf.status_code == 200
+    st_json = st_unconf.get_json()
+    assert st_json['configured'] is False
+    assert st_json['provider'] is None
+    assert st_json['https_api_ready'] is False
+    assert 'BREVO_API_KEY' in st_json['message']
+
+    # 2. Configure Brevo HTTPS API and mock urllib.request.urlopen
+    captured_requests = []
+
+    class FakeHTTPResponse:
+        def __init__(self, status=201, body=b'{"messageId":"<brevo-msg-1>"}'):
+            self.status = status
+            self._body = body
+        def read(self):
+            return self._body
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def fake_urlopen(req, timeout=15):
+        captured_requests.append(req)
+        return FakeHTTPResponse()
+
+    monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setitem(app.config, 'BREVO_API_KEY', 'xkeysib-test-secret-never-leak')
+    monkeypatch.setitem(app.config, 'MAIL_FROM', 'owner@verifiedcompany.com')
+
+    st_brevo = client.get('/api/auth/email-status')
+    assert st_brevo.status_code == 200
+    brevo_json = st_brevo.get_json()
+    assert brevo_json['configured'] is True
+    assert brevo_json['provider'] == 'brevo'
+    assert brevo_json['https_api_ready'] is True
+    assert 'xkeysib-test-secret-never-leak' not in st_brevo.get_data(as_text=True)
+
+    res_ver = EmailService.send_verification_email(
+        'founder@company.org',
+        'verify_tok_123',
+        company_name='Acme Pvt Ltd',
+        recipient_name='Asha Verma',
+    )
+    assert res_ver['success'] is True
+    assert res_ver['delivered'] is True
+    assert res_ver['mode'] == 'brevo'
+    assert len(captured_requests) == 1
+
+    req_ver = captured_requests[0]
+    assert req_ver.full_url == 'https://api.brevo.com/v3/smtp/email'
+    hdrs_ver = {k.lower(): v for k, v in req_ver.header_items()}
+    assert hdrs_ver.get('api-key') == 'xkeysib-test-secret-never-leak'
+    payload_ver = json.loads(req_ver.data.decode('utf-8'))
+    assert payload_ver['sender'] == {'name': 'VeriQ Platform', 'email': 'owner@verifiedcompany.com'}
+    assert payload_ver['to'] == [{'email': 'founder@company.org'}]
+    assert 'Verify Email Address' in payload_ver['htmlContent']
+
+    res_inv = EmailService.send_invitation_email(
+        'employee@company.org',
+        'Acme Pvt Ltd',
+        'EMPLOYEE',
+        'inv_abc_999',
+    )
+    assert res_inv['delivered'] is True
+    assert res_inv['mode'] == 'brevo'
+    assert len(captured_requests) == 2
+    payload_inv = json.loads(captured_requests[1].data.decode('utf-8'))
+    assert payload_inv['to'] == [{'email': 'employee@company.org'}]
+    assert 'inv_abc_999' in payload_inv['htmlContent']
+
+    # Check warning if BREVO_API_KEY is set without custom MAIL_FROM
+    monkeypatch.setitem(app.config, 'MAIL_FROM', 'no-reply@veriq.io')
+    st_warn = client.get('/api/auth/email-status').get_json()
+    assert 'verified Brevo sender email' in st_warn['message']
+
+    # 3. Configure Resend with default unverified sender -> automatically falls back to onboarding@resend.dev
+    captured_requests.clear()
+    monkeypatch.setitem(app.config, 'BREVO_API_KEY', None)
+    monkeypatch.setitem(app.config, 'RESEND_API_KEY', 're_test_secret')
+    monkeypatch.setitem(app.config, 'MAIL_FROM', 'no-reply@veriq.io')
+    res_resend = EmailService.send_verification_email('founder@company.org', 'tok_r1')
+    assert res_resend['delivered'] is True
+    assert res_resend['mode'] == 'resend'
+    payload_resend = json.loads(captured_requests[0].data.decode('utf-8'))
+    assert 'onboarding@resend.dev' in payload_resend['from']
+
+    # 4. SMTP timeout surfaces helpful Render Free Tier HTTPS API guidance
+    monkeypatch.setitem(app.config, 'RESEND_API_KEY', None)
+    monkeypatch.setitem(app.config, 'SMTP_HOST', 'smtp.gmail.com')
+    monkeypatch.setitem(app.config, 'SMTP_PORT', 587)
+    monkeypatch.setitem(app.config, 'SMTP_USERNAME', 'sender@gmail.com')
+    monkeypatch.setitem(app.config, 'SMTP_PASSWORD', 'placeholder')
+
+    def failing_smtp(*args, **kwargs):
+        raise TimeoutError('[Errno 110] Connection timed out')
+
+    monkeypatch.setattr('smtplib.SMTP', failing_smtp)
+    res_smtp_fail = EmailService.send_verification_email('founder@company.org', 'tok_s1')
+    assert res_smtp_fail['delivered'] is False
+    assert 'Render Free Tier' in res_smtp_fail['message']
+    assert 'BREVO_API_KEY' in res_smtp_fail['message']

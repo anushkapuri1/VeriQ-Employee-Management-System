@@ -1171,3 +1171,41 @@ def verify_otp():
         )
 
     return jsonify(res), (200 if res['success'] else 400)
+
+
+@auth_bp.route('/email-status', methods=['GET'])
+def email_delivery_status():
+    """Returns non-sensitive transactional email provider readiness status."""
+    import os
+    from ..services.email_service import EmailService
+
+    status = EmailService.get_provider_status()
+    provider = status.get('provider')
+    configured = bool(status.get('configured'))
+    https_api_ready = bool(status.get('https_api_ready'))
+
+    if not configured:
+        message = (
+            'No email provider configured on this server. '
+            'Configure BREVO_API_KEY (recommended for Render Free Tier HTTPS 443), '
+            'RESEND_API_KEY, SENDGRID_API_KEY, or SMTP credentials.'
+        )
+    elif provider == 'brevo' and EmailService._resolve_sender() == 'no-reply@veriq.io':
+        message = (
+            'BREVO_API_KEY is set, but MAIL_FROM is still unverified default no-reply@veriq.io. '
+            'Set MAIL_FROM to your verified Brevo sender email (e.g., your Gmail address).'
+        )
+    elif provider == 'smtp' and os.environ.get('RENDER'):
+        message = (
+            'SMTP is configured, but Render Free Tier blocks outbound SMTP ports (25/465/587). '
+            'Set BREVO_API_KEY, RESEND_API_KEY, or SENDGRID_API_KEY for HTTPS (port 443) delivery.'
+        )
+    else:
+        message = f"Email delivery configured using {provider}."
+
+    return jsonify({
+        'configured': configured,
+        'provider': provider,
+        'https_api_ready': https_api_ready,
+        'message': message,
+    }), 200

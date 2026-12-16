@@ -32,6 +32,16 @@ services:
         sync: false
       - key: VERIQ_ENCRYPTION_KEY
         sync: false
+      - key: EMAIL_PROVIDER
+        value: auto
+      - key: MAIL_FROM
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENDGRID_API_KEY
+        sync: false
 
 databases:
   - name: veriq-db

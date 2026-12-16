@@ -147,22 +147,27 @@ class EmailService:
     def get_provider_status() -> dict:
         """Inspects configured email providers cleanly without exposing credentials."""
         provider_pref = (current_app.config.get('EMAIL_PROVIDER') or 'auto').lower()
-        resend_key = current_app.config.get('RESEND_API_KEY')
-        sendgrid_key = current_app.config.get('SENDGRID_API_KEY')
-        host = current_app.config.get('SMTP_HOST')
-        user = current_app.config.get('SMTP_USERNAME')
+        brevo_key = (current_app.config.get('BREVO_API_KEY') or '').strip() or None
+        resend_key = (current_app.config.get('RESEND_API_KEY') or '').strip() or None
+        sendgrid_key = (current_app.config.get('SENDGRID_API_KEY') or '').strip() or None
+        host = (current_app.config.get('SMTP_HOST') or '').strip() or None
+        user = (current_app.config.get('SMTP_USERNAME') or '').strip() or None
         pwd = current_app.config.get('SMTP_PASSWORD')
         smtp_ready = bool(host and user and pwd)
 
         active_provider = None
-        if provider_pref == 'resend' and resend_key:
+        if provider_pref == 'brevo' and brevo_key:
+            active_provider = 'brevo'
+        elif provider_pref == 'resend' and resend_key:
             active_provider = 'resend'
         elif provider_pref == 'sendgrid' and sendgrid_key:
             active_provider = 'sendgrid'
         elif provider_pref == 'smtp' and smtp_ready:
             active_provider = 'smtp'
         elif provider_pref == 'auto':
-            if resend_key:
+            if brevo_key:
+                active_provider = 'brevo'
+            elif resend_key:
                 active_provider = 'resend'
             elif sendgrid_key:
                 active_provider = 'sendgrid'
@@ -171,11 +176,16 @@ class EmailService:
 
         missing_fields = []
         if not active_provider:
-            missing_fields = ['MAIL_SERVER (or SMTP_HOST)', 'MAIL_USERNAME (or SMTP_USERNAME)', 'MAIL_PASSWORD (or SMTP_PASSWORD)', 'or RESEND_API_KEY / SENDGRID_API_KEY']
+            missing_fields = [
+                'BREVO_API_KEY (recommended HTTPS API for Render Free Tier)',
+                'or RESEND_API_KEY / SENDGRID_API_KEY',
+                'or MAIL_SERVER + MAIL_USERNAME + MAIL_PASSWORD (SMTP)',
+            ]
 
         return {
             'configured': bool(active_provider),
             'provider': active_provider,
+            'https_api_ready': active_provider in ('brevo', 'resend', 'sendgrid'),
             'missing_fields': missing_fields,
         }
 
@@ -192,10 +202,85 @@ class EmailService:
         return sender or smtp_user or 'no-reply@veriq.io'
 
     @classmethod
+    def _send_via_brevo(cls, to_email: str, sender: str, subject: str, body_text: str, body_html: str) -> dict:
+        """Send email via Brevo Transactional Email HTTP API (HTTPS port 443, Render Free Tier friendly)."""
+        import urllib.error
+        import urllib.request
+
+        api_key = (current_app.config.get('BREVO_API_KEY') or '').strip()
+        sender_name = 'VeriQ Platform'
+        sender_email = sender
+        if '<' in sender and '>' in sender:
+            prefix, addr_part = sender.split('<', 1)
+            sender_name = prefix.strip() or 'VeriQ Platform'
+            sender_email = addr_part.split('>', 1)[0].strip()
+
+        payload = json.dumps({
+            'sender': {'name': sender_name, 'email': sender_email},
+            'to': [{'email': to_email}],
+            'subject': subject,
+            'textContent': body_text,
+            'htmlContent': body_html or body_text,
+        }).encode('utf-8')
+
+        req = urllib.request.Request(
+            'https://api.brevo.com/v3/smtp/email',
+            data=payload,
+            method='POST',
+            headers={
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'api-key': api_key,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw_body = resp.read().decode('utf-8', errors='replace')
+                resp_data = json.loads(raw_body) if raw_body else {}
+                logger.info("Email delivered via Brevo HTTP API to=%s status=%s", to_email, resp.status)
+                return {
+                    'success': True,
+                    'delivered': True,
+                    'provider_configured': True,
+                    'mode': 'brevo',
+                    'message_id': resp_data.get('messageId'),
+                    'message': 'Email sent via Brevo HTTP API.',
+                    'recipient': to_email,
+                }
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode('utf-8', errors='replace')
+            err_detail = err_body
+            try:
+                parsed = json.loads(err_body)
+                err_detail = parsed.get('message') or err_body
+            except Exception:
+                pass
+            logger.warning("Brevo email HTTP failure to=%s status=%s detail=%s", to_email, exc.code, err_detail[:200])
+            return {
+                'success': False,
+                'delivered': False,
+                'provider_configured': True,
+                'mode': 'brevo_failure',
+                'message': f'Brevo email delivery failed ({exc.code}): {err_detail}',
+                'recipient': to_email,
+            }
+        except Exception as exc:
+            logger.warning("Brevo email exception to=%s error=%s", to_email, exc)
+            return {
+                'success': False,
+                'delivered': False,
+                'provider_configured': True,
+                'mode': 'brevo_failure',
+                'message': f'Brevo email delivery failed: {exc}',
+                'recipient': to_email,
+            }
+
+    @classmethod
     def _send_via_resend(cls, to_email: str, sender: str, subject: str, body_text: str, body_html: str) -> dict:
         api_key = current_app.config.get('RESEND_API_KEY')
+        resend_sender = 'onboarding@resend.dev' if sender == 'no-reply@veriq.io' else sender
         payload = json.dumps({
-            'from': f"VeriQ Platform <{sender}>" if '<' not in sender else sender,
+            'from': f"VeriQ Platform <{resend_sender}>" if '<' not in resend_sender else resend_sender,
             'to': [to_email],
             'subject': subject,
             'text': body_text,
@@ -404,17 +489,27 @@ class EmailService:
                 'provider_configured': False,
                 'mode': 'unconfigured',
                 'missing_config': status['missing_fields'],
-                'message': 'Email delivery provider is not configured. Please configure MAIL_SERVER, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD (or RESEND_API_KEY / SENDGRID_API_KEY).',
+                'message': 'Email delivery provider is not configured on the server. Set BREVO_API_KEY (recommended for Render Free Tier HTTPS 443), RESEND_API_KEY, SENDGRID_API_KEY, or SMTP credentials.',
                 'recipient': to_email,
             }
 
         sender = cls._resolve_sender()
         provider = status['provider']
+        if provider == 'brevo':
+            return cls._send_via_brevo(to_email, sender, subject, body_text, body_html)
         if provider == 'resend':
             return cls._send_via_resend(to_email, sender, subject, body_text, body_html)
         if provider == 'sendgrid':
             return cls._send_via_sendgrid(to_email, sender, subject, body_text, body_html)
-        return cls._send_via_smtp(to_email, sender, subject, body_text, body_html)
+        result = cls._send_via_smtp(to_email, sender, subject, body_text, body_html)
+        if not result.get('delivered'):
+            msg = result.get('message') or ''
+            if any(hint in msg.lower() for hint in ('timed out', 'timeout', 'network is unreachable', 'connection refused', 'errno 101', 'errno 110')):
+                result['message'] = (
+                    f"{msg} Note: Cloud hosts like Render Free Tier block outbound SMTP ports (25/465/587). "
+                    "Configure BREVO_API_KEY, RESEND_API_KEY, or SENDGRID_API_KEY for HTTPS (port 443) delivery."
+                )
+        return result
 
     @classmethod
     def send_verification_email(

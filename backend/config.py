@@ -63,6 +63,7 @@ class Config:
         or 'no-reply@veriq.io'
     )
     SMTP_USE_TLS = os.environ.get('SMTP_USE_TLS', 'True').lower() in ('true', '1')
+    BREVO_API_KEY = os.environ.get('BREVO_API_KEY')
     RESEND_API_KEY = os.environ.get('RESEND_API_KEY')
     SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY')
 
