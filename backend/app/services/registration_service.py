@@ -11,6 +11,7 @@ from app.models.user import User
 from app.models.company import Company, CompanyMembership
 from app.models.department import Department
 from app.models.employee import Employee
+from app.models.industry import CompanyLocation
 from app.models.invitation import Invitation
 from app.models.verification import EmailVerificationToken
 from app.models.notification import Notification
@@ -27,19 +28,125 @@ from app.utils.sanitization import normalize_email
 
 
 COMMON_ROLE_CHOICES = [
-    {'key': 'company_owner', 'label': 'Company Owner', 'elevated': True, 'requires_company_creation_or_invite': True},
-    {'key': 'company_admin', 'label': 'Company Admin', 'elevated': True, 'requires_company_creation_or_invite': True},
-    {'key': 'hr_manager', 'label': 'HR Manager', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'department_head', 'label': 'Department Head', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'team_leader', 'label': 'Team Leader / Supervisor', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'finance_manager', 'label': 'Finance / Payroll Manager', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'accountant', 'label': 'Accountant', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'it_admin', 'label': 'IT Administrator', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'recruitment_manager', 'label': 'Recruitment Manager', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'auditor', 'label': 'Auditor / Compliance Officer', 'elevated': True, 'requires_approval_or_invite': True},
-    {'key': 'employee', 'label': 'Employee', 'elevated': False},
-    {'key': 'other_custom', 'label': 'Other / Custom Role', 'elevated': True, 'is_custom': True},
+    {
+        'key': 'company_owner',
+        'label': 'Company Owner',
+        'flow_type': 'new_company',
+        'elevated': True,
+        'requires_company_creation_or_invite': True,
+        'department_hint': 'Executive Management',
+        'suggested_designations': ['Founder & CEO', 'Managing Director', 'Business Owner', 'Co-Founder', 'Director'],
+    },
+    {
+        'key': 'company_admin',
+        'label': 'Company Admin',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_company_creation_or_invite': True,
+        'department_hint': 'Administration / Operations',
+        'suggested_designations': ['Company Administrator', 'Workspace Administrator', 'Operations Admin'],
+    },
+    {
+        'key': 'hr_manager',
+        'label': 'HR Manager',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'HR Department',
+        'suggested_designations': [
+            'HR Manager', 'HR Executive', 'HR Generalist',
+            'HR Business Partner', 'HR Coordinator', 'Senior HR Manager',
+        ],
+    },
+    {
+        'key': 'department_head',
+        'label': 'Department Head',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Department Selection',
+        'suggested_designations': ['Department Head', 'Head of Engineering', 'Academic HOD', 'Clinical Head', 'Operations Head'],
+    },
+    {
+        'key': 'team_leader',
+        'label': 'Team Leader / Supervisor',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Department',
+        'suggested_designations': ['Team Leader', 'Shift Supervisor', 'Floor Supervisor', 'Production Supervisor', 'Technical Lead'],
+    },
+    {
+        'key': 'finance_manager',
+        'label': 'Finance / Payroll Manager',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Finance & Accounts Department',
+        'suggested_designations': [
+            'Payroll Manager', 'Finance Controller', 'Accountant',
+            'Senior Accountant', 'Finance Executive', 'Payroll Accountant', 'Accounts Executive',
+        ],
+    },
+    {
+        'key': 'accountant',
+        'label': 'Accountant',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Finance & Accounts Department',
+        'suggested_designations': [
+            'Accountant', 'Senior Accountant', 'Finance Executive',
+            'Payroll Accountant', 'Payroll Manager', 'Finance Controller', 'Accounts Executive',
+        ],
+    },
+    {
+        'key': 'it_admin',
+        'label': 'IT Administrator',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'IT Department',
+        'suggested_designations': ['IT Administrator', 'Systems Administrator', 'Network & Security Admin', 'Desktop Support Lead'],
+    },
+    {
+        'key': 'recruitment_manager',
+        'label': 'Recruitment Manager',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Recruitment / HR Department',
+        'suggested_designations': ['Recruitment Manager', 'Talent Acquisition Lead', 'Technical Recruiter', 'Staffing Specialist'],
+    },
+    {
+        'key': 'auditor',
+        'label': 'Auditor / Compliance Officer',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'requires_approval_or_invite': True,
+        'department_hint': 'Compliance / Audit Department',
+        'suggested_designations': ['Internal Auditor', 'Compliance Officer', 'Data Quality Auditor', 'Payroll Compliance Officer'],
+    },
+    {
+        'key': 'employee',
+        'label': 'Employee',
+        'flow_type': 'join_company',
+        'elevated': False,
+        'department_hint': 'Department',
+        'suggested_designations': ['Software Developer', 'Store Associate', 'Sales Executive', 'Staff Nurse', 'Operations Associate'],
+    },
+    {
+        'key': 'other_custom',
+        'label': 'Other / Custom Role',
+        'flow_type': 'join_company',
+        'elevated': True,
+        'is_custom': True,
+        'department_hint': 'Department',
+        'suggested_designations': [],
+    },
 ]
+
+ALLOWED_EMPLOYMENT_TYPES = ('full_time', 'part_time', 'contract', 'intern')
 
 ROLE_LABEL_BY_KEY = {r['key']: r['label'] for r in COMMON_ROLE_CHOICES}
 
@@ -398,19 +505,32 @@ class RegistrationService:
         if not user_designation:
             user_designation = selected_role_label
 
-        # Step 3: Industry Selection
+        # Step 3: Industry Selection (new_company flow uses submitted industry; join_company inherits company's configured industry)
         raw_industry = (data.get('industry_key') or data.get('industry') or 'it_software').strip()
         industry_key = IndustryEngine.normalize_industry_key(raw_industry)
         custom_industry_name = (data.get('custom_industry_name') or '').strip() or None
-        if raw_industry.lower() == 'other' and not custom_industry_name:
-            return {'error': 'Please enter your industry name when selecting Other.'}, 400
 
         # Step 4: Organization Mode ('new_company' | 'join_company')
         reg_type = (data.get('registration_type') or '').strip().lower()
+        if not reg_type:
+            reg_type = 'new_company' if selected_role_key == 'company_owner' else 'join_company'
         if reg_type not in ('new_company', 'join_company'):
             return {'error': "Invalid registration mode. Choose 'new_company' or 'join_company'."}, 400
 
         if reg_type == 'new_company':
+            if selected_role_key != 'company_owner':
+                AuditService.log_event(
+                    action='AUTH_UNAUTHORIZED_COMPANY_CREATION_BLOCKED',
+                    actor=None,
+                    outcome=AuditOutcome.DENIED.value,
+                    error_category='COMPANY_CREATION_ROLE_RESTRICTED',
+                    details={'selected_role_key': selected_role_key, 'email': email, 'ip': ip_address},
+                )
+                return {
+                    'error': 'Only Company Owners can register a new company workspace. Please join an existing organization using a valid company invitation.'
+                }, 403
+            if raw_industry.lower() == 'other' and not custom_industry_name:
+                return {'error': 'Please enter your industry name when selecting Other.'}, 400
             return cls._register_new_company_flow(
                 data=data,
                 full_name=full_name,
@@ -781,15 +901,50 @@ class RegistrationService:
         proposed_system_role = PROPOSED_SYSTEM_ROLE_MAP.get(selected_role_key, UserRole.EMPLOYEE.value)
 
         if enforced_system_role == UserRole.EMPLOYEE.value:
-            if selected_role_key in ('company_owner', 'company_admin', 'hr_manager'):
+            if selected_role_key in ('company_owner', 'company_admin', 'hr_manager', 'accountant', 'finance_manager'):
                 attempted_self_escalation = True
                 needs_role_review = True
             elif selected_role_key in ELEVATED_ROLE_KEYS:
-                # e.g. other_custom, finance_manager, department_head, team_leader, it_admin, auditor, etc.
+                # e.g. other_custom, department_head, team_leader, it_admin, recruitment_manager, auditor
                 needs_role_review = True
-        elif enforced_system_role == UserRole.HR_MANAGER.value and selected_role_key in ('company_owner', 'company_admin'):
+        elif enforced_system_role == UserRole.HR_MANAGER.value and selected_role_key in ('company_owner', 'company_admin', 'accountant', 'finance_manager'):
             attempted_self_escalation = True
             needs_role_review = True
+        elif enforced_system_role == UserRole.ACCOUNTANT.value and selected_role_key in ('company_owner', 'company_admin', 'hr_manager'):
+            attempted_self_escalation = True
+            needs_role_review = True
+
+        # Validate & resolve role-specific onboarding attributes scoped to the invited company
+        raw_dept_id = data.get('department_id')
+        chosen_dept_id = invitation.department_id
+        if raw_dept_id not in (None, ''):
+            try:
+                dept_int = int(raw_dept_id)
+            except (TypeError, ValueError):
+                return {'error': 'Invalid department selection.'}, 400
+            if not Department.query.filter_by(id=dept_int, company_id=company.id).first():
+                return {'error': 'Selected department does not belong to the invited company.'}, 400
+            chosen_dept_id = dept_int
+
+        raw_loc_id = data.get('location_id')
+        chosen_loc_id = invitation.location_id
+        if raw_loc_id not in (None, ''):
+            try:
+                loc_int = int(raw_loc_id)
+            except (TypeError, ValueError):
+                return {'error': 'Invalid branch or location selection.'}, 400
+            if not CompanyLocation.query.filter_by(id=loc_int, company_id=company.id, is_archived=False).first():
+                return {'error': 'Selected branch or location does not belong to the invited company.'}, 400
+            chosen_loc_id = loc_int
+
+        employee_code = ((data.get('employee_code') or data.get('employee_id') or invitation.employee_code or '')).strip()[:50] or None
+        raw_emp_type = ((data.get('employment_type') or invitation.employment_type or '')).strip().lower()
+        if raw_emp_type and raw_emp_type not in ALLOWED_EMPLOYMENT_TYPES:
+            return {'error': f"Invalid employment type '{raw_emp_type}'. Allowed values: Full-Time, Part-Time, Contract, Intern."}, 400
+        employment_type = raw_emp_type or None
+        team_name = ((data.get('team_name') or invitation.team_name or '')).strip()[:120] or None
+        reporting_manager_name = ((data.get('reporting_manager_name') or invitation.reporting_manager_name or '')).strip()[:150] or None
+        audit_scope = ((data.get('audit_scope') or invitation.audit_scope or '')).strip()[:150] or None
 
         # Check company duplicate membership guard
         reg_status = (
@@ -832,7 +987,7 @@ class RegistrationService:
                 invitation.status = InvitationStatus.ACCEPTED.value
             invitation.accepted_at = now
 
-            # Link or create employee record ONLY if already created or matching department
+            # Link or update employee record ONLY if pre-created for this invited company email
             emp = Employee.query.filter_by(company_id=company.id, email=email).first()
             if emp:
                 emp.user_id = user.id
@@ -840,10 +995,22 @@ class RegistrationService:
                     emp.designation = user_designation
                 if phone and not emp.phone:
                     emp.phone = phone
-
-            chosen_dept_id = invitation.department_id or data.get('department_id')
-            if chosen_dept_id and not Department.query.filter_by(id=chosen_dept_id, company_id=company.id).first():
-                chosen_dept_id = invitation.department_id
+                if chosen_dept_id and not emp.department_id:
+                    emp.department_id = chosen_dept_id
+                if chosen_loc_id and not emp.location_id:
+                    emp.location_id = chosen_loc_id
+                if employment_type:
+                    emp.employment_type = employment_type
+                custom_meta = dict(emp.custom_fields_json or {})
+                if team_name:
+                    custom_meta['team_name'] = team_name
+                if reporting_manager_name:
+                    custom_meta['reporting_manager_name'] = reporting_manager_name
+                if audit_scope:
+                    custom_meta['audit_scope'] = audit_scope
+                emp.custom_fields_json = custom_meta
+                if not employee_code:
+                    employee_code = emp.employee_id_number
 
             reg_req = RegistrationRequest(
                 user_id=user.id,
@@ -860,12 +1027,24 @@ class RegistrationService:
                 industry_key=company.industry or industry_key,
                 custom_industry_name=custom_industry_name,
                 department_id=chosen_dept_id,
+                location_id=chosen_loc_id,
+                employee_code=employee_code,
+                employment_type=employment_type,
+                team_name=team_name,
+                reporting_manager_name=reporting_manager_name,
+                audit_scope=audit_scope,
                 status=reg_status,
                 terms_accepted_at=now,
                 ip_address=ip_address,
                 metadata_json={
                     'invited_role': enforced_system_role,
                     'self_escalation_attempted': attempted_self_escalation,
+                    'location_id': chosen_loc_id,
+                    'employee_code': employee_code,
+                    'employment_type': employment_type,
+                    'team_name': team_name,
+                    'reporting_manager_name': reporting_manager_name,
+                    'audit_scope': audit_scope,
                 },
             )
             db.session.add(reg_req)

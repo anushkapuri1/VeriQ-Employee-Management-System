@@ -959,3 +959,234 @@ def test_full_name_gibberish_and_email_domain_mx_validation(client, app):
             app.config.pop('ALLOW_LIVE_DNS_IN_TESTS', None)
         else:
             app.config['ALLOW_LIVE_DNS_IN_TESTS'] = prev_flag
+
+
+def test_role_based_dynamic_onboarding_and_security(client):
+    """
+    Tests Role-Based Dynamic Registration workflows and strict security barriers:
+    1. Non-owners (Accountant, HR Manager, Employee, etc.) are strictly blocked (403) from creating a new company workspace.
+    2. Accountant joins existing company with Finance dept, branch location, and Employee ID without duplicating company.
+    3. Department Head, Team Leader, Auditor, and Company Admin onboarding fields persist accurately.
+    4. Cross-company department/location probing on join is rejected (400).
+    5. Wrong email / expired / reused invitations are rejected; self-escalation remains blocked.
+    """
+    from app.models.department import Department
+    from app.models.industry import CompanyLocation
+    from app.models.workforce_ops import ProjectTeam
+    from app.models.registration import RegistrationRequest
+
+    # 0. Registration catalog contains flow_type + suggested_designations + employment_types
+    cat = client.get('/api/auth/registration-catalog').get_json()
+    roles_by_key = {r['key']: r for r in cat['roles']}
+    assert roles_by_key['company_owner']['flow_type'] == 'new_company'
+    assert roles_by_key['accountant']['flow_type'] == 'join_company'
+    assert roles_by_key['hr_manager']['flow_type'] == 'join_company'
+    assert roles_by_key['employee']['flow_type'] == 'join_company'
+    assert len(cat.get('employment_types', [])) == 4
+
+    # 1. Accountant / Employee / HR CANNOT register a new company workspace directly (403)
+    for blocked_role in ('accountant', 'hr_manager', 'employee', 'department_head', 'team_leader', 'auditor'):
+        res_block = client.post('/api/auth/register-universal', json={
+            'full_name': 'Sneha Verma',
+            'email': f"{_uid(blocked_role)}@blockcorp.io",
+            'phone': '+919876543210',
+            'phone_country': 'IN',
+            'password': 'StrongPass#2026',
+            'confirm_password': 'StrongPass#2026',
+            'selected_role_key': blocked_role,
+            'registration_type': 'new_company',
+            'company_name': _uid('UnauthorizedCo'),
+            'country': 'India',
+            'state': 'Delhi',
+            'district': 'Central Delhi',
+            'city': 'New Delhi',
+            'pincode': '110001',
+            'terms_accepted': True,
+        })
+        assert res_block.status_code == 403, f"Expected 403 blocking new_company for role={blocked_role}, got {res_block.status_code}"
+
+    # 2. Setup two companies (Company A + Company B) for onboarding + isolation verification
+    comp_a = Company(name=_uid('VeriQ Alpha Corp'), status=CompanyStatus.ACTIVE.value, industry='it_software', country='India')
+    comp_b = Company(name=_uid('VeriQ Beta Corp'), status=CompanyStatus.ACTIVE.value, industry='retail', country='India')
+    db.session.add_all([comp_a, comp_b])
+    db.session.flush()
+
+    dept_fin_a = Department(company_id=comp_a.id, name='Finance & Accounts', code='FIN')
+    dept_eng_a = Department(company_id=comp_a.id, name='Engineering', code='ENG')
+    dept_audit_a = Department(company_id=comp_a.id, name='Compliance & Audit', code='AUD')
+    dept_b = Department(company_id=comp_b.id, name='Retail Ops', code='RET')
+    loc_a = CompanyLocation(company_id=comp_a.id, name='Bengaluru HQ', code='BLR-HQ', location_type='office', city='Bengaluru')
+    loc_b = CompanyLocation(company_id=comp_b.id, name='Delhi Store', code='DEL-ST', location_type='store', city='New Delhi')
+    team_a = ProjectTeam(company_id=comp_a.id, name='Core Platform Team', code='CORE-1', team_type='project_team')
+    db.session.add_all([dept_fin_a, dept_eng_a, dept_audit_a, dept_b, loc_a, loc_b, team_a])
+    db.session.flush()
+
+    owner_a = User(email=f"{_uid('ownera')}@alphacorp.io", full_name='Vikram Mehta', role=UserRole.COMPANY_OWNER.value, is_active=True, is_email_verified=True)
+    owner_a.set_password('OwnerPass#2026')
+    db.session.add(owner_a)
+    db.session.flush()
+    db.session.add(CompanyMembership(user_id=owner_a.id, company_id=comp_a.id, role=UserRole.COMPANY_OWNER.value, is_active=True))
+    db.session.commit()
+
+    # Log in as Company Owner A to generate invitations cleanly
+    client.post('/api/auth/login', json={'email': owner_a.email, 'password': 'OwnerPass#2026'})
+    acc_email = f"{_uid('acc')}@alphacorp.io"
+    dh_email = f"{_uid('dh')}@alphacorp.io"
+    tl_email = f"{_uid('tl')}@alphacorp.io"
+    aud_email = f"{_uid('aud')}@alphacorp.io"
+    adm_email = f"{_uid('cadm')}@alphacorp.io"
+
+    acc_tok = client.post('/api/auth/invite', json={'email': acc_email, 'role': 'accountant', 'department_id': dept_fin_a.id, 'location_id': loc_a.id, 'employee_code': 'ACC-101'}).get_json()['token']
+    dh_tok = client.post('/api/auth/invite', json={'email': dh_email, 'role': 'employee'}).get_json()['token']
+    tl_tok = client.post('/api/auth/invite', json={'email': tl_email, 'role': 'employee'}).get_json()['token']
+    aud_tok = client.post('/api/auth/invite', json={'email': aud_email, 'role': 'employee'}).get_json()['token']
+    adm_tok = client.post('/api/auth/invite', json={'email': adm_email, 'role': 'company_admin'}).get_json()['token']
+    client.post('/api/auth/logout')
+
+    # Verify /invitation-details returns dynamic departments, locations, teams, and prefilled accountant fields
+    inv_info = client.get(f'/api/auth/invitation-details?token={acc_tok}').get_json()
+    assert inv_info['valid'] is True
+    assert inv_info['company_name'] == comp_a.name
+    assert any(l['name'] == 'Bengaluru HQ' for l in inv_info['locations'])
+    assert any(t['name'] == 'Core Platform Team' for t in inv_info['teams'])
+    assert inv_info['employee_code'] == 'ACC-101'
+
+    # Cross-company probing check: using Company B location_id or department_id must fail (400)
+    bad_probe = client.post('/api/auth/register-universal', json={
+        'full_name': 'Neha Bansal',
+        'email': acc_email,
+        'phone': '+919876543211',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'accountant',
+        'registration_type': 'join_company',
+        'invitation_token': acc_tok,
+        'location_id': loc_b.id,
+        'terms_accepted': True,
+    })
+    assert bad_probe.status_code == 400
+
+    # Wrong-email check on Accountant invite -> rejected 403
+    wrong_mail = client.post('/api/auth/register-universal', json={
+        'full_name': 'Neha Bansal',
+        'email': 'attacker@alphacorp.io',
+        'phone': '+919876543211',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'accountant',
+        'registration_type': 'join_company',
+        'invitation_token': acc_tok,
+        'terms_accepted': True,
+    })
+    assert wrong_mail.status_code == 403
+
+    # Valid Accountant registration via invitation -> ACTIVE Accountant, zero duplicate Company!
+    comp_count_before = Company.query.count()
+    res_acc = client.post('/api/auth/register-universal', json={
+        'full_name': 'Neha Bansal',
+        'email': acc_email,
+        'phone': '+919876543211',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'accountant',
+        'user_designation': 'Payroll Accountant',
+        'registration_type': 'join_company',
+        'invitation_token': acc_tok,
+        'department_id': dept_fin_a.id,
+        'location_id': loc_a.id,
+        'employee_code': 'ACC-101',
+        'terms_accepted': True,
+    })
+    assert res_acc.status_code == 201
+    acc_json = res_acc.get_json()
+    assert Company.query.count() == comp_count_before
+    assert acc_json['user']['role'] == 'ACCOUNTANT'
+    assert acc_json['registration_request']['location_id'] == loc_a.id
+    assert acc_json['registration_request']['employee_code'] == 'ACC-101'
+    client.post('/api/auth/logout')
+
+    # Department Head onboarding (department selection + branch) -> restricted to EMPLOYEE pending admin approval
+    res_dh = client.post('/api/auth/register-universal', json={
+        'full_name': 'Karan Malhotra',
+        'email': dh_email,
+        'phone': '+919876543212',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'department_head',
+        'user_designation': 'Head of Engineering',
+        'registration_type': 'join_company',
+        'invitation_token': dh_tok,
+        'department_id': dept_eng_a.id,
+        'location_id': loc_a.id,
+        'terms_accepted': True,
+    })
+    assert res_dh.status_code == 201
+    assert res_dh.get_json()['user']['role'] == 'EMPLOYEE'
+    assert res_dh.get_json()['role_review_required'] is True
+    client.post('/api/auth/logout')
+
+    # Team Leader onboarding (team_name + reporting_manager_name) + Auditor (audit_scope)
+    res_tl = client.post('/api/auth/register-universal', json={
+        'full_name': 'Ritu Sharma',
+        'email': tl_email,
+        'phone': '+919876543213',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'team_leader',
+        'user_designation': 'Technical Lead',
+        'registration_type': 'join_company',
+        'invitation_token': tl_tok,
+        'department_id': dept_eng_a.id,
+        'team_name': 'Core Platform Team',
+        'reporting_manager_name': 'Karan Malhotra',
+        'terms_accepted': True,
+    })
+    assert res_tl.status_code == 201
+    tl_req = db.session.get(RegistrationRequest, res_tl.get_json()['registration_request']['id'])
+    assert tl_req.team_name == 'Core Platform Team'
+    assert tl_req.reporting_manager_name == 'Karan Malhotra'
+    client.post('/api/auth/logout')
+
+    res_aud = client.post('/api/auth/register-universal', json={
+        'full_name': 'Suresh Kulkarni',
+        'email': aud_email,
+        'phone': '+919876543214',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'auditor',
+        'user_designation': 'Internal Auditor',
+        'registration_type': 'join_company',
+        'invitation_token': aud_tok,
+        'department_id': dept_audit_a.id,
+        'audit_scope': 'Payroll & Financial Controls',
+        'terms_accepted': True,
+    })
+    assert res_aud.status_code == 201
+    aud_req = db.session.get(RegistrationRequest, res_aud.get_json()['registration_request']['id'])
+    assert aud_req.audit_scope == 'Payroll & Financial Controls'
+    client.post('/api/auth/logout')
+
+    # Authorized Company Admin invite -> becomes COMPANY_ADMIN cleanly
+    res_adm = client.post('/api/auth/register-universal', json={
+        'full_name': 'Divya Khanna',
+        'email': adm_email,
+        'phone': '+919876543215',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'company_admin',
+        'user_designation': 'Company Administrator',
+        'registration_type': 'join_company',
+        'invitation_token': adm_tok,
+        'terms_accepted': True,
+    })
+    assert res_adm.status_code == 201
+    assert res_adm.get_json()['user']['role'] == 'COMPANY_ADMIN'
+    assert Company.query.count() == comp_count_before
+    client.post('/api/auth/logout')

@@ -81,6 +81,12 @@ class RegistrationRequest(db.Model):
     industry_key = db.Column(db.String(60), nullable=False, index=True)
     custom_industry_name = db.Column(db.String(120), nullable=True)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='SET NULL'), nullable=True)
+    location_id = db.Column(db.Integer, db.ForeignKey('company_locations.id', ondelete='SET NULL'), nullable=True)
+    employee_code = db.Column(db.String(50), nullable=True)
+    employment_type = db.Column(db.String(40), nullable=True)
+    team_name = db.Column(db.String(120), nullable=True)
+    reporting_manager_name = db.Column(db.String(150), nullable=True)
+    audit_scope = db.Column(db.String(150), nullable=True)
 
     # Structured Organization & Location Metadata
     company_size_category = db.Column(db.String(60), nullable=True)
@@ -122,6 +128,12 @@ class RegistrationRequest(db.Model):
             'industry_key': self.industry_key,
             'custom_industry_name': self.custom_industry_name,
             'department_id': self.department_id,
+            'location_id': self.location_id,
+            'employee_code': self.employee_code,
+            'employment_type': self.employment_type,
+            'team_name': self.team_name,
+            'reporting_manager_name': self.reporting_manager_name,
+            'audit_scope': self.audit_scope,
             'company_size_category': self.company_size_category,
             'total_employee_count': self.total_employee_count,
             'country': self.country,

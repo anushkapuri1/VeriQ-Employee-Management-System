@@ -11,6 +11,12 @@ import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import CountrySelect from '../components/ui/CountrySelect';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import {
+  getRoleRegistrationConfig,
+  isNewCompanyRole,
+} from '../components/registration/roleRegistrationConfig';
+import CompanyOwnerOrganizationForm from '../components/registration/CompanyOwnerOrganizationForm';
+import RoleOnboardingFields from '../components/registration/RoleOnboardingFields';
 import { getCountryByName } from '../utils/countries';
 import {
   validateFullName,
@@ -124,13 +130,6 @@ const COMPANY_SIZES = [
   { key: 'custom', label: 'Custom Employee Count' },
 ];
 
-const STEPS = [
-  { id: 1, title: 'Personal Info' },
-  { id: 2, title: 'Role & Designation' },
-  { id: 3, title: 'Industry' },
-  { id: 4, title: 'Organization' },
-];
-
 function extractToken(raw) {
   const s = (raw || '').trim();
   if (!s) return '';
@@ -230,12 +229,98 @@ export default function RegisterUniversal({ initialMode }) {
   const [pinValidation, setPinValidation] = useState(null);
   const [validatingPin, setValidatingPin] = useState(false);
 
-  // 4B — Join Existing Company
+  // 4B — Join Existing Company & Role-Specific Onboarding Fields
   const [inviteInput, setInviteInput] = useState(urlToken);
   const [verifyingInvite, setVerifyingInvite] = useState(false);
   const [verifiedInvite, setVerifiedInvite] = useState(null);
   const [inviteError, setInviteError] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const [locationId, setLocationId] = useState('');
+  const [employeeCode, setEmployeeCode] = useState('');
+  const [employmentType, setEmploymentType] = useState('full_time');
+  const [teamName, setTeamName] = useState('');
+  const [reportingManagerName, setReportingManagerName] = useState('');
+  const [auditScope, setAuditScope] = useState('');
+
+  const roleConfig = useMemo(() => getRoleRegistrationConfig(selectedRoleKey), [selectedRoleKey]);
+  const isOwnerFlow = selectedRoleKey === 'company_owner' && urlMode !== 'join_company';
+
+  const activeSteps = useMemo(() => {
+    if (isOwnerFlow) {
+      return [
+        { id: 1, key: 'personal', title: 'Personal Info' },
+        { id: 2, key: 'role', title: 'Role & Designation' },
+        { id: 3, key: 'industry', title: 'Industry' },
+        { id: 4, key: 'organization', title: 'Organization Setup' },
+      ];
+    }
+    return [
+      { id: 1, key: 'personal', title: 'Personal Info' },
+      { id: 2, key: 'role', title: 'Role & Designation' },
+      { id: 3, key: 'onboarding', title: roleConfig.stepTitle || 'Organization Onboarding' },
+    ];
+  }, [isOwnerFlow, roleConfig.stepTitle]);
+
+  const totalSteps = activeSteps.length;
+  const currentStepObj = activeSteps.find((s) => s.id === step) || activeSteps[0];
+  const currentStepKey = currentStepObj.key;
+
+  const applyRoleSelection = (nextKey, customDesignationVal = null) => {
+    const ownerModeEligible = isNewCompanyRole(nextKey) && urlMode !== 'join_company' && !verifiedInvite;
+    setSelectedRoleKey(nextKey);
+    setManualModeSelected(false);
+    setRegistrationType(ownerModeEligible ? 'new_company' : 'join_company');
+
+    if (customDesignationVal !== null) {
+      setUserDesignation(customDesignationVal);
+    } else if (nextKey !== 'other_custom') {
+      setUserDesignation('');
+    }
+
+    // Clear stale new-company fields whenever leaving Company Owner flow
+    if (!isNewCompanyRole(nextKey)) {
+      setCompanyName('');
+      setCompanySize('51-200');
+      setCustomEmployeeCount('');
+      setStateName('');
+      setDistrict('');
+      setCity('');
+      setManualCity('');
+      setPincode('');
+      setAddress('');
+      setOfficialEmail('');
+      setContactNumber('');
+      setWebsite('');
+      setOwnerName('');
+      setOwnerEmail('');
+      setRepTitle('');
+      setPinValidation(null);
+    }
+
+    // Reset role-specific onboarding extras so stale values don't cross between roles
+    setLocationId(verifiedInvite?.location_id ? String(verifiedInvite.location_id) : '');
+    setEmployeeCode(verifiedInvite?.employee_code || '');
+    setEmploymentType(verifiedInvite?.employment_type || 'full_time');
+    setTeamName(verifiedInvite?.team_name || '');
+    setReportingManagerName(verifiedInvite?.reporting_manager_name || '');
+    setAuditScope(verifiedInvite?.audit_scope || '');
+
+    setErrors((prev) => ({
+      ...prev,
+      selectedRoleKey: '',
+      userDesignation: '',
+      companyName: '',
+      customEmployeeCount: '',
+      stateName: '',
+      district: '',
+      city: '',
+      manualCity: '',
+      pincode: '',
+      officialEmail: '',
+      ownerName: '',
+      inviteInput: '',
+    }));
+  };
 
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [errors, setErrors] = useState({});
@@ -314,8 +399,21 @@ export default function RegisterUniversal({ initialMode }) {
       if (data.company_industry) setIndustryKey(data.company_industry);
       if (data.designation && !userDesignation) setUserDesignation(data.designation);
       if (data.department_id) setDepartmentId(String(data.department_id));
-      if (data.role === 'hr_manager' && selectedRoleKey === 'company_owner') setSelectedRoleKey('hr_manager');
-      else if (data.role === 'employee' && selectedRoleKey === 'company_owner') setSelectedRoleKey('employee');
+      if (data.location_id) setLocationId(String(data.location_id));
+      if (data.employee_code) setEmployeeCode(data.employee_code);
+      if (data.employment_type) setEmploymentType(data.employment_type);
+      if (data.team_name) setTeamName(data.team_name);
+      if (data.reporting_manager_name) setReportingManagerName(data.reporting_manager_name);
+      if (data.audit_scope) setAuditScope(data.audit_scope);
+      if (selectedRoleKey === 'company_owner') {
+        const mappedKey = {
+          hr_manager: 'hr_manager',
+          accountant: 'accountant',
+          company_admin: 'company_admin',
+          employee: 'employee',
+        }[data.role];
+        if (mappedKey) setSelectedRoleKey(mappedKey);
+      }
       return data;
     } catch (err) {
       setVerifiedInvite(null);
@@ -743,32 +841,15 @@ export default function RegisterUniversal({ initialMode }) {
     return base;
   }, [citiesList]);
 
-  const departmentOptions = useMemo(() => {
-    const depts = Array.isArray(verifiedInvite?.departments) ? verifiedInvite.departments : [];
-    return [
-      {
-        value: '',
-        label: verifiedInvite?.department_name
-          ? `${verifiedInvite.department_name} (Assigned)`
-          : 'No preference / Assigned upon onboarding',
-      },
-      ...depts.map((d) => ({
-        value: String(d.id),
-        label: d.name,
-        sublabel: d.code ? `Code: ${d.code}` : undefined,
-      })),
-    ];
-  }, [verifiedInvite]);
-
   const hasMinLen = password.length >= 8;
   const hasUpper = /[A-Z]/.test(password);
   const hasLower = /[a-z]/.test(password);
   const hasNumOrSym = /[0-9!@#$%^&*(),.?":{}|<>_\-]/.test(password);
   const pwMatches = password.length > 0 && password === confirmPassword;
 
-  const validateStep = (targetStep) => {
+  const validateStep = (targetStepKey) => {
     const nextErrors = {};
-    if (targetStep === 1) {
+    if (targetStepKey === 'personal') {
       setFullNameTouched(true);
       const nameChk = validateFullName(fullName);
       if (!nameChk.valid) nextErrors.fullName = nameChk.message;
@@ -792,22 +873,27 @@ export default function RegisterUniversal({ initialMode }) {
       else if (password !== confirmPassword) nextErrors.confirmPassword = 'Passwords do not match';
     }
 
-    if (targetStep === 2) {
+    if (targetStepKey === 'role') {
       if (!selectedRoleKey) nextErrors.selectedRoleKey = 'Please choose your role in the organization';
       if (selectedRoleKey === 'other_custom' && !userDesignation.trim()) {
         nextErrors.userDesignation = 'Please enter your custom designation';
       }
     }
 
-    if (targetStep === 3) {
+    if (targetStepKey === 'industry') {
       if (!industryKey) nextErrors.industryKey = 'Please select an industry';
       if (industryKey === 'other' && !customIndustryName.trim()) {
         nextErrors.customIndustryName = 'Please enter your organization industry name';
       }
     }
 
-    if (targetStep === 4) {
-      if (registrationType === 'new_company') {
+    if (targetStepKey === 'organization' || targetStepKey === 'onboarding') {
+      const effectiveMode =
+        targetStepKey === 'onboarding' || !isOwnerFlow
+          ? 'join_company'
+          : registrationType;
+
+      if (effectiveMode === 'new_company') {
         if (!companyName.trim() || companyName.trim().length < 2) {
           nextErrors.companyName = 'Company name must be at least 2 characters';
         }
@@ -872,9 +958,9 @@ export default function RegisterUniversal({ initialMode }) {
   };
 
   const handleNext = async () => {
-    if (!validateStep(step)) return;
+    if (!validateStep(currentStepKey)) return;
 
-    if (step === 1 && liveEmailCheck.valid && emailDomainCheck.valid === null) {
+    if (currentStepKey === 'personal' && liveEmailCheck.valid && emailDomainCheck.valid === null) {
       try {
         setEmailDomainCheck({ checking: true, valid: null, mxVerified: false, message: '' });
         const res = await authAPI.validateEmailDomain(email.trim());
@@ -900,14 +986,14 @@ export default function RegisterUniversal({ initialMode }) {
       }
     }
 
-    if (step === 2 && !manualModeSelected) {
+    if (currentStepKey === 'role' && !manualModeSelected) {
       if (urlMode === 'join_company' || verifiedInvite || selectedRoleKey !== 'company_owner') {
         setRegistrationType('join_company');
       } else {
         setRegistrationType('new_company');
       }
     }
-    setStep((s) => Math.min(4, s + 1));
+    setStep((s) => Math.min(totalSteps, s + 1));
   };
 
   const handleBack = () => {
@@ -917,7 +1003,12 @@ export default function RegisterUniversal({ initialMode }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validateStep(4)) return;
+    if (!validateStep(currentStepKey)) return;
+
+    const effectiveRegType =
+      currentStepKey === 'onboarding' || !isOwnerFlow
+        ? 'join_company'
+        : registrationType;
 
     try {
       setSubmitting(true);
@@ -933,15 +1024,15 @@ export default function RegisterUniversal({ initialMode }) {
         confirm_password: confirmPassword,
         selected_role_key: selectedRoleKey,
         user_designation: userDesignation.trim() || undefined,
-        industry_key: industryKey,
-        custom_industry_name: industryKey === 'other' ? customIndustryName.trim() : undefined,
-        registration_type: registrationType,
+        registration_type: effectiveRegType,
         terms_accepted: termsAccepted,
       };
 
-      if (registrationType === 'new_company') {
+      if (effectiveRegType === 'new_company') {
         const selectedSizeObj = COMPANY_SIZES.find((s) => s.key === companySize);
         const resolvedCity = city === '__manual__' ? manualCity.trim() : city.trim();
+        payload.industry_key = industryKey;
+        payload.custom_industry_name = industryKey === 'other' ? customIndustryName.trim() : undefined;
         payload.company_name = companyName.trim();
         payload.company_size = companySize === 'custom' ? customEmployeeCount.trim() : companySize;
         payload.company_size_category = selectedSizeObj?.label || companySize;
@@ -964,6 +1055,12 @@ export default function RegisterUniversal({ initialMode }) {
       } else {
         payload.invitation_token = verifiedInvite?.token || extractToken(inviteInput);
         if (departmentId) payload.department_id = Number(departmentId);
+        if (locationId) payload.location_id = Number(locationId);
+        if (employeeCode.trim()) payload.employee_code = employeeCode.trim();
+        if (employmentType) payload.employment_type = employmentType;
+        if (teamName.trim()) payload.team_name = teamName.trim();
+        if (reportingManagerName.trim()) payload.reporting_manager_name = reportingManagerName.trim();
+        if (auditScope.trim()) payload.audit_scope = auditScope.trim();
       }
 
       const result = await registerUniversal(payload);
@@ -1178,9 +1275,9 @@ export default function RegisterUniversal({ initialMode }) {
               </p>
             </div>
 
-            {/* Vertical Progress Indicator */}
+            {/* Dynamic Vertical Progress Indicator */}
             <nav className="space-y-3" aria-label="Registration Steps">
-              {STEPS.map((s) => {
+              {activeSteps.map((s) => {
                 const isDone = step > s.id;
                 const isActive = step === s.id;
                 return (
@@ -1243,7 +1340,7 @@ export default function RegisterUniversal({ initialMode }) {
             )}
 
             {/* STEP 1 — PERSONAL INFORMATION */}
-            {step === 1 && (
+            {currentStepKey === 'personal' && (
               <div className="space-y-4">
                 <div>
                   <h2 className="font-heading text-lg font-bold text-[#172554] dark:text-white">
@@ -1504,14 +1601,14 @@ export default function RegisterUniversal({ initialMode }) {
             )}
 
             {/* STEP 2 — ROLE SELECTION */}
-            {step === 2 && (
+            {currentStepKey === 'role' && (
               <div className="space-y-4">
                 <div>
                   <h2 className="font-heading text-lg font-bold text-[#172554] dark:text-white">
                     Step 2 — Role Selection
                   </h2>
                   <p className="text-xs text-[#52627A] dark:text-slate-400">
-                    What best describes your role in the organization?
+                    What best describes your role in the organization? Remaining onboarding steps adjust automatically.
                   </p>
                 </div>
 
@@ -1532,34 +1629,8 @@ export default function RegisterUniversal({ initialMode }) {
                     noResultsText="No matching role found"
                     icon={Briefcase}
                     error={errors.selectedRoleKey}
-                    onChange={(nextKey) => {
-                      setSelectedRoleKey(nextKey);
-                      setManualModeSelected(false);
-                      if (urlMode !== 'join_company' && !verifiedInvite) {
-                        setRegistrationType(nextKey === 'company_owner' ? 'new_company' : 'join_company');
-                      }
-                      if (nextKey !== 'other_custom' && selectedRoleKey === 'other_custom') {
-                        setUserDesignation('');
-                      }
-                      setErrors((prev) => ({
-                        ...prev,
-                        selectedRoleKey: '',
-                        userDesignation: '',
-                      }));
-                    }}
-                    onSelectCustom={(customText) => {
-                      setSelectedRoleKey('other_custom');
-                      setManualModeSelected(false);
-                      if (urlMode !== 'join_company' && !verifiedInvite) {
-                        setRegistrationType('join_company');
-                      }
-                      setUserDesignation(customText);
-                      setErrors((prev) => ({
-                        ...prev,
-                        selectedRoleKey: '',
-                        userDesignation: '',
-                      }));
-                    }}
+                    onChange={(nextKey) => applyRoleSelection(nextKey)}
+                    onSelectCustom={(customText) => applyRoleSelection('other_custom', customText)}
                   />
                 </div>
 
@@ -1568,7 +1639,7 @@ export default function RegisterUniversal({ initialMode }) {
                     {selectedRoleKey === 'other_custom' ? (
                       <>Enter Your Designation <span className="text-rose-500">*</span></>
                     ) : (
-                      'Specific Designation (Optional — or refine after choosing Industry)'
+                      'Specific Designation (Optional)'
                     )}
                   </label>
                   <input
@@ -1581,7 +1652,11 @@ export default function RegisterUniversal({ initialMode }) {
                         setErrors((prev) => ({ ...prev, userDesignation: '' }));
                       }
                     }}
-                    placeholder="e.g. Nursing Supervisor, Store Manager, Project Manager, Warehouse Manager"
+                    placeholder={
+                      roleConfig.suggestedDesignations?.[0]
+                        ? `e.g. ${roleConfig.suggestedDesignations.slice(0, 3).join(', ')}`
+                        : 'e.g. Nursing Supervisor, Store Manager, Project Manager, Warehouse Manager'
+                    }
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
                   />
                   {errors.userDesignation && <p className="text-xs text-rose-500">{errors.userDesignation}</p>}
@@ -1590,16 +1665,46 @@ export default function RegisterUniversal({ initialMode }) {
                       Custom designation saved: <strong>{userDesignation.trim()}</strong> (Job title only — backend assigns verified system permissions)
                     </p>
                   )}
+
+                  {Array.isArray(roleConfig.suggestedDesignations) && roleConfig.suggestedDesignations.length > 0 && (
+                    <div className="pt-1 flex flex-wrap gap-1.5">
+                      {roleConfig.suggestedDesignations.map((title) => (
+                        <button
+                          type="button"
+                          key={title}
+                          onClick={() => setUserDesignation(title)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                            userDesignation === title
+                              ? 'bg-[#138A83] text-white border-[#138A83]'
+                              : 'bg-white dark:bg-[#1C273A] text-[#172554] dark:text-slate-200 border-[#DCE5F2] dark:border-[#2A3B58] hover:border-[#356AE6]'
+                          }`}
+                        >
+                          {title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#356AE6]/25 text-xs text-[#172554] dark:text-slate-200 leading-relaxed">
-                  <strong>Security & RBAC Notice:</strong> Selecting a custom designation or management role describes your job function. Actual system permissions are assigned only through verified new-company ownership or authorized Company Admin invitation & role mapping.
+                {/* Role-specific path preview + Security Notice */}
+                <div className="p-3.5 rounded-xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#356AE6]/25 text-xs text-[#172554] dark:text-slate-200 space-y-1 leading-relaxed">
+                  <div>
+                    <strong>Next Step Preview ({roleConfig.label}):</strong>{' '}
+                    {isOwnerFlow
+                      ? 'You will select your company Industry and complete Organization Setup (Company Name, Size, Location, and Ownership).'
+                      : `You will go straight to ${roleConfig.stepTitle} using your organization’s invitation — company size, address, and creation fields are hidden automatically.`}
+                  </div>
+                  <div className="text-[11px] text-[#475569] dark:text-slate-300">
+                    {selectedRoleKey === 'other_custom'
+                      ? 'Your custom designation does not automatically grant system permissions. Your organization administrator must assign the appropriate access.'
+                      : roleConfig.securityNotice}
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* STEP 3 — INDUSTRY SELECTION */}
-            {step === 3 && (
+            {/* STEP 3 — INDUSTRY SELECTION (Company Owner New-Company Path Only) */}
+            {currentStepKey === 'industry' && (
               <div className="space-y-4">
                 <div>
                   <h2 className="font-heading text-lg font-bold text-[#172554] dark:text-white">
@@ -1695,496 +1800,139 @@ export default function RegisterUniversal({ initialMode }) {
               </div>
             )}
 
-            {/* STEP 4 — ORGANIZATION INFORMATION */}
-            {step === 4 && (
+            {/* FINAL STEP — ROLE-DYNAMIC ORGANIZATION SETUP OR INVITATION ONBOARDING */}
+            {(currentStepKey === 'organization' || currentStepKey === 'onboarding') && (
               <div className="space-y-4">
-                <div>
-                  <h2 className="font-heading text-lg font-bold text-[#172554] dark:text-white">
-                    Step 4 — Organization Information
-                  </h2>
-                  <p className="text-xs text-[#52627A] dark:text-slate-400">
-                    Are you registering a new company or joining an existing organization?
-                  </p>
-                </div>
-
-                {/* Mode Switcher */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegistrationType('new_company');
-                      setManualModeSelected(true);
-                    }}
-                    className={`p-3.5 rounded-2xl border text-left transition ${
-                      registrationType === 'new_company'
-                        ? 'bg-[#356AE6]/10 border-[#356AE6] ring-1 ring-[#356AE6]'
-                        : 'bg-white dark:bg-[#171F30] border-[#DCE5F2] dark:border-[#2A3B58]'
-                    }`}
-                  >
-                    <div className="font-heading font-bold text-xs flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-[#356AE6]" />
-                      A. Register a New Company
-                    </div>
-                    <p className="text-[11px] text-[#52627A] dark:text-slate-400 mt-1">
-                      Submit a new organization for email verification and Super Admin approval.
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-heading text-lg font-bold text-[#172554] dark:text-white">
+                      Step {step} — {currentStepKey === 'organization' ? 'Organization Setup' : roleConfig.stepTitle}
+                    </h2>
+                    <p className="text-xs text-[#52627A] dark:text-slate-400">
+                      {currentStepKey === 'organization'
+                        ? 'Register a new organization or switch to join an existing company if invited as Co-Owner.'
+                        : roleConfig.stepDescription}
                     </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRegistrationType('join_company');
-                      setManualModeSelected(true);
-                    }}
-                    className={`p-3.5 rounded-2xl border text-left transition ${
-                      registrationType === 'join_company'
-                        ? 'bg-[#138A83]/10 border-[#138A83] ring-1 ring-[#138A83]'
-                        : 'bg-white dark:bg-[#171F30] border-[#DCE5F2] dark:border-[#2A3B58]'
-                    }`}
-                  >
-                    <div className="font-heading font-bold text-xs flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#138A83]" />
-                      B. Join an Existing Company
-                    </div>
-                    <p className="text-[11px] text-[#52627A] dark:text-slate-400 mt-1">
-                      Requires a valid Company Invitation Code or secure invitation link.
-                    </p>
-                  </button>
-                </div>
-
-                {registrationType === 'join_company' && selectedRoleKey !== 'company_owner' && (
-                  <div className="p-3 rounded-xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#138A83]/30 text-xs text-[#172554] dark:text-slate-200">
-                    Joining as <strong>{roleOptions.find((r) => r.value === selectedRoleKey)?.label || userDesignation || 'Staff Member'}</strong> — just enter your company invitation code or link below. Company details like <strong>Company Size</strong>, address, and PIN code are not required when joining an existing organization.
                   </div>
-                )}
 
-                {registrationType === 'new_company' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {/* Row 1: Company Name | Industry */}
-                    <div className="space-y-1">
-                      <label htmlFor="company-name-input" className="block text-xs font-semibold">
-                        Company Name <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        id="company-name-input"
-                        type="text"
-                        value={companyName}
-                        onChange={(e) => {
-                          setCompanyName(e.target.value);
-                          if (errors.companyName) setErrors((p) => ({ ...p, companyName: '' }));
+                  {currentStepKey === 'organization' && (
+                    <div className="flex items-center gap-1.5 bg-[#EAF3FF] dark:bg-[#171F30] p-1 rounded-xl border border-[#DCE5F2] dark:border-[#26354E]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegistrationType('new_company');
+                          setManualModeSelected(true);
                         }}
-                        placeholder="e.g. ABC Technologies Pvt. Ltd."
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                      {errors.companyName && <p className="text-xs text-rose-500">{errors.companyName}</p>}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          registrationType === 'new_company'
+                            ? 'bg-[#356AE6] text-white shadow-sm'
+                            : 'text-[#52627A] dark:text-slate-300'
+                        }`}
+                      >
+                        New Company
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegistrationType('join_company');
+                          setManualModeSelected(true);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          registrationType === 'join_company'
+                            ? 'bg-[#138A83] text-white shadow-sm'
+                            : 'text-[#52627A] dark:text-slate-300'
+                        }`}
+                      >
+                        Join via Invite
+                      </button>
                     </div>
+                  )}
+                </div>
 
-                    <div className="space-y-1">
-                      <label className="block text-xs font-semibold">Industry</label>
-                      <input
-                        type="text"
-                        readOnly
-                        value={industryKey === 'other' && customIndustryName ? customIndustryName : selectedIndustryObj.label}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-[#F5F9FF] dark:bg-[#0B132B] text-sm font-semibold text-[#172554] dark:text-slate-200"
-                      />
-                    </div>
-
-                    {/* Row 2: Company Size | Custom Employee Count (conditional) */}
-                    <div className={`space-y-1 ${companySize === 'custom' ? '' : 'sm:col-span-2'}`}>
-                      <label htmlFor="company-size-select" className="block text-xs font-semibold">
-                        Company Size <span className="text-rose-500">*</span>
-                      </label>
-                      <SearchableSelect
-                        id="company-size-select"
-                        options={companySizeOptions}
-                        value={companySize}
-                        onChange={handleCompanySizeChange}
-                        placeholder="Select company size..."
-                        searchPlaceholder="Search company size..."
-                        noResultsText="No matching size found"
-                        icon={Users}
-                        searchable={true}
-                      />
-                    </div>
-
-                    {companySize === 'custom' && (
-                      <div className="space-y-1">
-                        <label htmlFor="custom-employee-count" className="block text-xs font-semibold">
-                          Enter Total Number of Employees <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          id="custom-employee-count"
-                          type="text"
-                          inputMode="numeric"
-                          value={customEmployeeCount}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCustomEmployeeCount(val);
-                            if (val && (!/^\d+$/.test(val) || Number(val) <= 0)) {
-                              setErrors((p) => ({
-                                ...p,
-                                customEmployeeCount: 'Accepts only positive whole numbers (no decimals, 0, or negatives)',
-                              }));
-                            } else {
-                              setErrors((p) => ({ ...p, customEmployeeCount: '' }));
-                            }
-                          }}
-                          placeholder="e.g. 3500"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                        />
-                        {errors.customEmployeeCount && (
-                          <p className="text-xs text-rose-500">{errors.customEmployeeCount}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Row 3: Country | State */}
-                    <div className="space-y-1">
-                      <label className="block text-xs font-semibold">
-                        Country <span className="text-rose-500">*</span>
-                      </label>
-                      <CountrySelect
-                        value={companyCountry}
-                        onChange={handleCountryChange}
-                        showDialCode={false}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="state-searchable-select" className="block text-xs font-semibold">
-                        State / Union Territory {hasStates && <span className="text-rose-500">*</span>}
-                      </label>
-                      <SearchableSelect
-                        id="state-searchable-select"
-                        options={stateOptions}
-                        value={stateName}
-                        onChange={handleStateChange}
-                        onClear={() => handleStateChange('')}
-                        clearable={true}
-                        loading={loadingStates}
-                        placeholder={
-                          loadingStates
-                            ? 'Loading states...'
-                            : hasStates
-                            ? 'Select state or UT...'
-                            : 'Not applicable for country'
-                        }
-                        searchPlaceholder="Search state or union territory..."
-                        noResultsText="No state found"
-                        icon={MapPin}
-                        disabled={loadingStates || !hasStates}
-                        error={errors.stateName || statesError}
-                      />
-                    </div>
-
-                    {/* Row 4: District | City */}
-                    <div className="space-y-1">
-                      <label htmlFor="district-searchable-select" className="block text-xs font-semibold">
-                        District {hasDistricts && <span className="text-rose-500">*</span>}
-                      </label>
-                      <SearchableSelect
-                        id="district-searchable-select"
-                        options={districtOptions}
-                        value={district}
-                        onChange={handleDistrictChange}
-                        onClear={() => handleDistrictChange('')}
-                        clearable={true}
-                        loading={loadingDistricts}
-                        disabled={!stateName || loadingDistricts || !hasDistricts}
-                        placeholder={
-                          !stateName
-                            ? 'Select a state first...'
-                            : loadingDistricts
-                            ? 'Loading districts...'
-                            : hasDistricts
-                            ? 'Select district...'
-                            : 'District not listed for region'
-                        }
-                        searchPlaceholder="Search district..."
-                        noResultsText="No district found"
-                        icon={MapPin}
-                        error={errors.district || districtsError}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="city-searchable-select" className="block text-xs font-semibold">
-                        City / Town <span className="text-rose-500">*</span>
-                      </label>
-                      <SearchableSelect
-                        id="city-searchable-select"
-                        options={cityOptions}
-                        value={city}
-                        onChange={handleCityChange}
-                        onClear={() => handleCityChange('')}
-                        clearable={true}
-                        loading={loadingCities}
-                        disabled={!stateName || (hasDistricts && !district) || loadingCities}
-                        placeholder={
-                          !stateName
-                            ? 'Select state first...'
-                            : hasDistricts && !district
-                            ? 'Select district first...'
-                            : loadingCities
-                            ? 'Loading cities...'
-                            : 'Select city or town...'
-                        }
-                        searchPlaceholder="Search city or town..."
-                        noResultsText="No matching city found — select Other / Enter Manually below"
-                        icon={Building2}
-                        error={errors.city || citiesError}
-                      />
-                      {city === '__manual__' && (
-                        <div className="pt-1.5 space-y-1">
-                          <input
-                            id="manual-city-input"
-                            type="text"
-                            value={manualCity}
-                            onChange={(e) => {
-                              setManualCity(e.target.value);
-                              if (errors.manualCity) setErrors((p) => ({ ...p, manualCity: '' }));
-                            }}
-                            placeholder="Enter city or town name manually"
-                            className="w-full px-3.5 py-2 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                          />
-                          {errors.manualCity && <p className="text-xs text-rose-500">{errors.manualCity}</p>}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Row 5: PIN Code | Company Contact Number */}
-                    <div className="space-y-1">
-                      <label htmlFor="pincode-input" className="block text-xs font-semibold">
-                        PIN Code <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <Hash className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                        <input
-                          id="pincode-input"
-                          type="text"
-                          inputMode={companyCountry === 'India' ? 'numeric' : 'text'}
-                          maxLength={companyCountry === 'India' ? 6 : 12}
-                          value={pincode}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setPincode(val);
-                            if (errors.pincode) setErrors((p) => ({ ...p, pincode: '' }));
-                          }}
-                          placeholder={companyCountry === 'India' ? 'e.g. 263139 (6 digits)' : 'Postal / ZIP Code'}
-                          className={`w-full pl-9 pr-8 py-2.5 rounded-xl border bg-white dark:bg-[#171F30] text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#356AE6] ${
-                            errors.pincode || pinValidation?.verification_status === 'mismatch'
-                              ? 'border-rose-500'
-                              : pinValidation?.verified
-                              ? 'border-[#138A83]'
-                              : 'border-[#DCE5F2] dark:border-[#2A3B58]'
-                          }`}
-                        />
-                        {validatingPin && (
-                          <Loader2 className="w-4 h-4 animate-spin text-[#356AE6] absolute right-2.5 top-3" />
-                        )}
-                      </div>
-                      {(errors.pincode || (pinValidation && !validatingPin)) && (
-                        <p
-                          className={`text-[11px] font-medium ${
-                            errors.pincode || pinValidation?.verification_status === 'mismatch' || pinValidation?.verification_status === 'invalid_format' || pinValidation?.verification_status === 'incomplete'
-                              ? 'text-rose-500'
-                              : pinValidation?.verified
-                              ? 'text-[#138A83] dark:text-[#55C7BA]'
-                              : 'text-amber-600 dark:text-amber-300'
-                          }`}
-                        >
-                          {errors.pincode || pinValidation?.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="company-contact-input" className="block text-xs font-semibold">
-                        Company Contact Number
-                      </label>
-                      <input
-                        id="company-contact-input"
-                        type="tel"
-                        value={contactNumber}
-                        onChange={(e) => setContactNumber(e.target.value)}
-                        placeholder={phone || '+919876543210'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-
-                    {/* Row 6: Company Address (full width) */}
-                    <div className="sm:col-span-2 space-y-1">
-                      <label htmlFor="company-address-input" className="block text-xs font-semibold">
-                        Company Address
-                      </label>
-                      <input
-                        id="company-address-input"
-                        type="text"
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="Street / Business Park / Building / Floor"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-
-                    {/* Row 7: Official Company Email | Website */}
-                    <div className="space-y-1">
-                      <label htmlFor="official-company-email" className="block text-xs font-semibold">
-                        Official Company Email <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        id="official-company-email"
-                        type="email"
-                        value={officialEmail}
-                        onChange={(e) => setOfficialEmail(e.target.value)}
-                        placeholder={email || 'info@company.com'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                      {errors.officialEmail && <p className="text-xs text-rose-500">{errors.officialEmail}</p>}
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="company-website-input" className="block text-xs font-semibold">
-                        Website (optional)
-                      </label>
-                      <div className="relative">
-                        <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                        <input
-                          id="company-website-input"
-                          type="url"
-                          value={website}
-                          onChange={(e) => setWebsite(e.target.value)}
-                          placeholder="https://company.com"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Row 8: Owner / Authorized Representative | Representative Title */}
-                    <div className="space-y-1">
-                      <label htmlFor="owner-name-input" className="block text-xs font-semibold">
-                        Owner / Authorized Representative <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        id="owner-name-input"
-                        type="text"
-                        value={ownerName}
-                        onChange={(e) => setOwnerName(e.target.value)}
-                        placeholder={fullName || 'Authorized Representative Name'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                      {errors.ownerName && <p className="text-xs text-rose-500">{errors.ownerName}</p>}
-                    </div>
-
-                    <div className="space-y-1">
-                      <label htmlFor="rep-title-input" className="block text-xs font-semibold">
-                        Representative Title
-                      </label>
-                      <input
-                        id="rep-title-input"
-                        type="text"
-                        value={repTitle}
-                        onChange={(e) => setRepTitle(e.target.value)}
-                        placeholder={userDesignation || 'Founder / Director'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-
-                    {/* Row 9: Owner / Representative Email */}
-                    <div className="sm:col-span-2 space-y-1">
-                      <label htmlFor="owner-email-input" className="block text-xs font-semibold">
-                        Owner / Representative Email
-                      </label>
-                      <input
-                        id="owner-email-input"
-                        type="email"
-                        value={ownerEmail}
-                        onChange={(e) => setOwnerEmail(e.target.value)}
-                        placeholder={email || 'owner@company.com'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm focus:outline-none focus:ring-2 focus:ring-[#356AE6]"
-                      />
-                    </div>
-                  </div>
+                {currentStepKey === 'organization' && registrationType === 'new_company' ? (
+                  <CompanyOwnerOrganizationForm
+                    companyName={companyName}
+                    setCompanyName={setCompanyName}
+                    industryLabel={industryKey === 'other' && customIndustryName ? customIndustryName : selectedIndustryObj.label}
+                    companySize={companySize}
+                    companySizeOptions={companySizeOptions}
+                    handleCompanySizeChange={handleCompanySizeChange}
+                    customEmployeeCount={customEmployeeCount}
+                    setCustomEmployeeCount={setCustomEmployeeCount}
+                    companyCountry={companyCountry}
+                    handleCountryChange={handleCountryChange}
+                    stateName={stateName}
+                    stateOptions={stateOptions}
+                    handleStateChange={handleStateChange}
+                    loadingStates={loadingStates}
+                    hasStates={hasStates}
+                    statesError={statesError}
+                    district={district}
+                    districtOptions={districtOptions}
+                    handleDistrictChange={handleDistrictChange}
+                    loadingDistricts={loadingDistricts}
+                    hasDistricts={hasDistricts}
+                    districtsError={districtsError}
+                    city={city}
+                    cityOptions={cityOptions}
+                    handleCityChange={handleCityChange}
+                    loadingCities={loadingCities}
+                    citiesError={citiesError}
+                    manualCity={manualCity}
+                    setManualCity={setManualCity}
+                    pincode={pincode}
+                    setPincode={setPincode}
+                    pinValidation={pinValidation}
+                    validatingPin={validatingPin}
+                    contactNumber={contactNumber}
+                    setContactNumber={setContactNumber}
+                    userPhone={phone}
+                    address={address}
+                    setAddress={setAddress}
+                    officialEmail={officialEmail}
+                    setOfficialEmail={setOfficialEmail}
+                    userEmail={email}
+                    website={website}
+                    setWebsite={setWebsite}
+                    ownerName={ownerName}
+                    setOwnerName={setOwnerName}
+                    userFullName={fullName}
+                    repTitle={repTitle}
+                    setRepTitle={setRepTitle}
+                    userDesignation={userDesignation}
+                    ownerEmail={ownerEmail}
+                    setOwnerEmail={setOwnerEmail}
+                    errors={errors}
+                    setErrors={setErrors}
+                  />
                 ) : (
-                  <div className="space-y-3">
-                    <div className="space-y-1">
-                      <label className="block text-xs font-semibold">Company Invitation Code or Secure Invitation Link <span className="text-rose-500">*</span></label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={inviteInput}
-                          onChange={(e) => setInviteInput(e.target.value)}
-                          placeholder="Paste invitation token or full https://.../accept-invitation?token=... link"
-                          className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#171F30] text-sm font-mono"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => verifyInvitationCode(inviteInput)}
-                          disabled={verifyingInvite}
-                          className="px-4 py-2.5 rounded-xl bg-[#138A83] hover:bg-[#0F716B] text-white text-xs font-bold shrink-0 disabled:opacity-60"
-                        >
-                          {verifyingInvite ? 'Verifying...' : 'Verify Invite'}
-                        </button>
-                      </div>
-                      {(inviteError || errors.inviteInput) && (
-                        <p className="text-xs text-rose-500 font-medium">{inviteError || errors.inviteInput}</p>
-                      )}
-                    </div>
-
-                    {verifiedInvite ? (
-                      <div className="p-4 rounded-2xl bg-[#EAF3FF] dark:bg-[#171F30] border border-[#138A83]/40 space-y-3 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-heading font-bold text-[#138A83] dark:text-[#55C7BA] flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4" /> Company Membership Confirmed
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#356AE6]/15 text-[#356AE6] dark:text-[#7AA2FF] font-mono text-[10px] font-bold uppercase">
-                            Invited Role: {verifiedInvite.role}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <div className="text-[11px] text-[#52627A] dark:text-slate-400">Company Name</div>
-                            <div className="font-bold text-sm">{verifiedInvite.company_name}</div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-[#52627A] dark:text-slate-400">Organization Email (Must Match)</div>
-                            <div className="font-mono font-bold">{verifiedInvite.email}</div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-[#52627A] dark:text-slate-400">Selected Designation</div>
-                            <input
-                              type="text"
-                              value={userDesignation}
-                              onChange={(e) => setUserDesignation(e.target.value)}
-                              placeholder={verifiedInvite.designation || 'Your role designation'}
-                              className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F2] dark:border-[#2A3B58] bg-white dark:bg-[#111D33] text-xs"
-                            />
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-[#52627A] dark:text-slate-400 mb-1">Department</div>
-                            {Array.isArray(verifiedInvite.departments) && verifiedInvite.departments.length > 0 ? (
-                              <SearchableSelect
-                                id="invite-department-select"
-                                options={departmentOptions}
-                                value={departmentId}
-                                onChange={(val) => setDepartmentId(val)}
-                                placeholder={verifiedInvite.department_name || 'Select department (if applicable)'}
-                                searchPlaceholder="Search department..."
-                                noResultsText="No matching department found"
-                                icon={Building2}
-                              />
-                            ) : (
-                              <div className="mt-1 font-semibold">{verifiedInvite.department_name || 'Assigned upon onboarding'}</div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300">
-                        Security policy: Employees and managers cannot join an organization by typing its name alone. Request an invitation link or code from your Company Admin or HR Manager.
-                      </div>
-                    )}
-                  </div>
+                  <RoleOnboardingFields
+                    roleConfig={roleConfig}
+                    inviteInput={inviteInput}
+                    setInviteInput={setInviteInput}
+                    verifyInvitationCode={verifyInvitationCode}
+                    verifyingInvite={verifyingInvite}
+                    verifiedInvite={verifiedInvite}
+                    inviteError={inviteError}
+                    departmentId={departmentId}
+                    setDepartmentId={setDepartmentId}
+                    locationId={locationId}
+                    setLocationId={setLocationId}
+                    userDesignation={userDesignation}
+                    setUserDesignation={setUserDesignation}
+                    employeeCode={employeeCode}
+                    setEmployeeCode={setEmployeeCode}
+                    employmentType={employmentType}
+                    setEmploymentType={setEmploymentType}
+                    teamName={teamName}
+                    setTeamName={setTeamName}
+                    reportingManagerName={reportingManagerName}
+                    setReportingManagerName={setReportingManagerName}
+                    auditScope={auditScope}
+                    setAuditScope={setAuditScope}
+                    errors={errors}
+                    setErrors={setErrors}
+                  />
                 )}
 
                 {/* Terms & Privacy Policy */}
@@ -2225,7 +1973,7 @@ export default function RegisterUniversal({ initialMode }) {
               </Link>
             )}
 
-            {step < 4 ? (
+            {step < totalSteps ? (
               <button
                 type="button"
                 onClick={handleNext}

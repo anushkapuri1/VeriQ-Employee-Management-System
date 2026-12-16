@@ -17,6 +17,12 @@ class Invitation(db.Model):
     intended_role_label = db.Column(db.String(120), nullable=True)
     custom_role_id = db.Column(db.Integer, db.ForeignKey('roles.id', ondelete='SET NULL'), nullable=True)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='SET NULL'), nullable=True)
+    location_id = db.Column(db.Integer, db.ForeignKey('company_locations.id', ondelete='SET NULL'), nullable=True)
+    employee_code = db.Column(db.String(50), nullable=True)
+    employment_type = db.Column(db.String(40), nullable=True)
+    team_name = db.Column(db.String(120), nullable=True)
+    reporting_manager_name = db.Column(db.String(150), nullable=True)
+    audit_scope = db.Column(db.String(150), nullable=True)
     token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
     raw_token = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(50), nullable=False, default=InvitationStatus.PENDING.value, index=True)
@@ -30,6 +36,7 @@ class Invitation(db.Model):
 
     creator = db.relationship('User', foreign_keys=[created_by_id])
     department = db.relationship('Department', foreign_keys=[department_id])
+    location = db.relationship('CompanyLocation', foreign_keys=[location_id])
 
     @staticmethod
     def hash_token(token: str) -> str:
@@ -53,6 +60,13 @@ class Invitation(db.Model):
             'custom_role_id': self.custom_role_id,
             'department_id': self.department_id,
             'department_name': self.department.name if self.department else None,
+            'location_id': self.location_id,
+            'location_name': self.location.name if self.location else None,
+            'employee_code': self.employee_code,
+            'employment_type': self.employment_type,
+            'team_name': self.team_name,
+            'reporting_manager_name': self.reporting_manager_name,
+            'audit_scope': self.audit_scope,
             'status': self.status,
             'max_uses': self.max_uses,
             'use_count': self.use_count,

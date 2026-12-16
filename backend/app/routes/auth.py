@@ -8,16 +8,18 @@ from app.models.company import Company, CompanyMembership
 from app.models.user import User
 from app.models.employee import Employee
 from app.models.department import Department
+from app.models.industry import CompanyLocation
+from app.models.workforce_ops import ProjectTeam
 from app.models.invitation import Invitation
 from app.models.verification import EmailVerificationToken, PasswordResetToken
-from app.models.registration import RegistrationRequest, CompanyApproval
+from app.models.registration import RegistrationRequest, CompanyApproval, IndustryDesignation
 from app.services.email_service import EmailService
 from app.services.phone_service import PhoneService
 from app.services.audit_service import AuditService
 from app.services.platform_activity_service import PlatformActivityService
 from app.services.industry_engine import IndustryEngine
 from app.services.registration_service import (
-    RegistrationService, COMMON_ROLE_CHOICES, extract_invitation_token
+    RegistrationService, COMMON_ROLE_CHOICES, ALLOWED_EMPLOYMENT_TYPES, extract_invitation_token
 )
 from app.utils.decorators import auth_required, company_admin_required, hr_manager_required
 from app.utils.rate_limit import rate_limit
@@ -40,6 +42,12 @@ def registration_catalog():
             {'key': '501-2000', 'label': '501–2000 employees'},
             {'key': '2000+', 'label': '2000+ employees'},
             {'key': 'custom', 'label': 'Custom Employee Count'},
+        ],
+        'employment_types': [
+            {'key': 'full_time', 'label': 'Full-Time'},
+            {'key': 'part_time', 'label': 'Part-Time'},
+            {'key': 'contract', 'label': 'Contract'},
+            {'key': 'intern', 'label': 'Intern'},
         ],
     }), 200
 
@@ -601,9 +609,18 @@ def create_invitation():
     }
     role = role_map.get(raw_role.lower(), raw_role.upper())
     department_id = data.get('department_id')
+    location_id = data.get('location_id')
     designation = (data.get('designation') or '').strip() or None
     intended_role_label = (data.get('intended_role_label') or '').strip() or None
     custom_role_id = data.get('custom_role_id') or None
+    employee_code = (data.get('employee_code') or data.get('employee_id') or '').strip()[:50] or None
+    raw_emp_type = (data.get('employment_type') or '').strip().lower()
+    if raw_emp_type and raw_emp_type not in ALLOWED_EMPLOYMENT_TYPES:
+        return jsonify({'error': f"Invalid employment type '{raw_emp_type}'."}), 400
+    employment_type = raw_emp_type or None
+    team_name = (data.get('team_name') or '').strip()[:120] or None
+    reporting_manager_name = (data.get('reporting_manager_name') or '').strip()[:150] or None
+    audit_scope = (data.get('audit_scope') or '').strip()[:150] or None
     try:
         max_uses = max(1, int(data.get('max_uses', 1)))
     except (TypeError, ValueError):
@@ -623,11 +640,15 @@ def create_invitation():
     else:
         return jsonify({'error': 'Unauthorized to invite users.'}), 403
 
-    # Validate department belongs to same company
+    # Validate department & branch/location belong to same company
     if department_id:
         dept = Department.query.filter_by(id=department_id, company_id=company_id).first()
         if not dept:
             return jsonify({'error': 'Selected department does not exist in your company.'}), 400
+    if location_id:
+        loc = CompanyLocation.query.filter_by(id=location_id, company_id=company_id, is_archived=False).first()
+        if not loc:
+            return jsonify({'error': 'Selected branch or location does not exist in your company.'}), 400
 
     # Check for existing active user with this email
     existing_user = User.query.filter_by(email=email).first()
@@ -653,6 +674,12 @@ def create_invitation():
         intended_role_label=intended_role_label,
         custom_role_id=custom_role_id,
         department_id=department_id,
+        location_id=location_id,
+        employee_code=employee_code,
+        employment_type=employment_type,
+        team_name=team_name,
+        reporting_manager_name=reporting_manager_name,
+        audit_scope=audit_scope,
         token_hash=token_hash,
         raw_token=raw_token,
         status=InvitationStatus.PENDING.value,
@@ -847,17 +874,43 @@ def get_invitation_details(token=None):
     inv_dict['company_industry'] = comp_industry
     inv_dict['company_industry_label'] = ind_cfg.industry_label if ind_cfg else comp_industry
 
-    # Non-sensitive company departments for optional department confirmation
+    # Non-sensitive company departments, branches, teams, and industry designations for onboarding dropdowns
     company_depts = [
-        {'id': d.id, 'name': d.name}
+        {'id': d.id, 'name': d.name, 'code': d.code}
         for d in Department.query.filter_by(company_id=invitation.company_id).order_by(Department.name.asc()).all()
     ]
+    company_locations = [
+        {
+            'id': loc.id,
+            'name': loc.name,
+            'code': loc.code,
+            'location_type': loc.location_type,
+            'city': loc.city,
+        }
+        for loc in CompanyLocation.query.filter_by(
+            company_id=invitation.company_id, is_active=True, is_archived=False
+        ).order_by(CompanyLocation.name.asc()).all()
+    ]
+    company_teams = [
+        {'id': t.id, 'name': t.name, 'team_type': t.team_type}
+        for t in ProjectTeam.query.filter_by(company_id=invitation.company_id, status='active').order_by(ProjectTeam.name.asc()).all()
+    ]
+    industry_designations = [
+        d.to_dict()
+        for d in IndustryDesignation.query.filter_by(
+            industry_key=comp_industry, is_active=True
+        ).order_by(IndustryDesignation.sort_order.asc()).all()
+    ]
 
-    # Check if there is an employee profile associated with this email
+    # Check if there is a pre-created employee profile associated with this exact invited email
     emp = Employee.query.filter_by(company_id=invitation.company_id, email=invitation.email).first()
     if emp:
         inv_dict['employee_name'] = f"{emp.first_name} {emp.last_name}"
         inv_dict['employee_code'] = emp.employee_id_number
+
+    resolved_emp_code = invitation.employee_code or (emp.employee_id_number if emp else None)
+    resolved_loc_id = invitation.location_id or (emp.location_id if emp else None)
+    resolved_emp_type = invitation.employment_type or (emp.employment_type if emp else None)
 
     return jsonify({
         'valid': True,
@@ -869,10 +922,20 @@ def get_invitation_details(token=None):
         'company_name': company_name,
         'company_industry': comp_industry,
         'company_industry_label': inv_dict['company_industry_label'],
-        'department_id': invitation.department_id,
-        'department_name': invitation.department.name if invitation.department else None,
+        'department_id': invitation.department_id or (emp.department_id if emp else None),
+        'department_name': invitation.department.name if invitation.department else (emp.department.name if emp and emp.department else None),
         'departments': company_depts,
-        'employee_name': inv_dict.get('employee_name')
+        'location_id': resolved_loc_id,
+        'location_name': invitation.location.name if invitation.location else (emp.location.name if emp and emp.location else None),
+        'locations': company_locations,
+        'teams': company_teams,
+        'industry_designations': industry_designations,
+        'employee_code': resolved_emp_code,
+        'employment_type': resolved_emp_type,
+        'team_name': invitation.team_name,
+        'reporting_manager_name': invitation.reporting_manager_name,
+        'audit_scope': invitation.audit_scope,
+        'employee_name': inv_dict.get('employee_name'),
     }), 200
 
 
