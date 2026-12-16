@@ -42,6 +42,12 @@ services:
         sync: false
       - key: SENDGRID_API_KEY
         sync: false
+      - key: SUPER_ADMIN_EMAIL
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: SUPER_ADMIN_NAME
+        sync: false
 
 databases:
   - name: veriq-db

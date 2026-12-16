@@ -16,7 +16,7 @@ from app.services.industry_engine import IndustryEngine
 
 
 def _uid(prefix):
-    return f"{prefix}_{uuid.uuid4().hex[:6]}"
+    return f"{prefix}_{uuid.uuid4().int % 900000 + 100000}"
 
 
 def _ensure_super_admin():
@@ -1380,3 +1380,92 @@ def test_brevo_resend_sendgrid_http_delivery_and_email_status(client, app, monke
     assert res_smtp_fail['delivered'] is False
     assert 'Render Free Tier' in res_smtp_fail['message']
     assert 'BREVO_API_KEY' in res_smtp_fail['message']
+
+
+def test_super_admin_env_bootstrap_and_company_approval(client, app, monkeypatch):
+    """
+    Verifies ensure_super_admin_from_env() provisions SUPER_ADMIN cleanly from env vars,
+    refuses to overwrite non-super-admin tenant accounts, logs in via /api/auth/login,
+    and approves a verified company workspace.
+    """
+    from app.services.bootstrap_service import ensure_super_admin_from_env
+    from app.models.base import db
+    from app.models.user import User
+    from app.models.enums import UserRole
+    from app.models.company import Company
+
+    sa_email = f"{_uid('platform_admin')}@veriq.io"
+    sa_pw = 'PlatformMaster#2026!'
+    monkeypatch.setenv('SUPER_ADMIN_EMAIL', sa_email)
+    monkeypatch.setenv('SUPER_ADMIN_PASSWORD', sa_pw)
+    monkeypatch.setenv('SUPER_ADMIN_NAME', 'Anushka Platform Master')
+
+    with app.app_context():
+        created = ensure_super_admin_from_env()
+        assert created['status'] == 'created'
+        sa_user = User.query.filter_by(email=sa_email).first()
+        assert sa_user is not None
+        assert sa_user.role == UserRole.SUPER_ADMIN.value
+        assert sa_user.is_active is True
+        assert sa_user.is_email_verified is True
+
+        # Idempotent re-run leaves state unchanged
+        same = ensure_super_admin_from_env()
+        assert same['status'] == 'unchanged'
+
+        # Password rotation syncs cleanly
+        new_pw = 'PlatformMaster#2027!'
+        monkeypatch.setenv('SUPER_ADMIN_PASSWORD', new_pw)
+        synced = ensure_super_admin_from_env()
+        assert synced['status'] == 'synced'
+
+    # Register a new company owner and verify email before Super Admin approval
+    owner_email = f"{_uid('co_owner')}@realcorp.io"
+    res_reg = client.post('/api/auth/register-universal', json={
+        'full_name': 'Rohan Verma',
+        'email': owner_email,
+        'phone': '+919876543210',
+        'phone_country': 'IN',
+        'password': 'StrongPass#2026',
+        'confirm_password': 'StrongPass#2026',
+        'selected_role_key': 'company_owner',
+        'industry_key': 'it_software',
+        'registration_type': 'new_company',
+        'company_name': _uid('VeriQ Tenant'),
+        'country': 'India',
+        'state': 'Uttarakhand',
+        'district': 'Nainital',
+        'city': 'Haldwani',
+        'pincode': '263139',
+        'terms_accepted': True,
+    })
+    assert res_reg.status_code == 201
+    comp_id = res_reg.get_json()['company']['id']
+
+    # Refuse to hijack an existing Company Owner email as Super Admin
+    monkeypatch.setenv('SUPER_ADMIN_EMAIL', owner_email)
+    monkeypatch.setenv('SUPER_ADMIN_PASSWORD', new_pw)
+    with app.app_context():
+        conflict = ensure_super_admin_from_env()
+        assert conflict['status'] == 'conflict'
+
+    # Mark owner email verified cleanly via token/DB then login as Super Admin and approve
+    with app.app_context():
+        owner = User.query.filter_by(email=owner_email).first()
+        owner.is_email_verified = True
+        owner.registration_status = 'company_approval_pending'
+        comp = db.session.get(Company, comp_id)
+        comp.status = 'pending_review'
+        db.session.commit()
+
+    res_login = client.post('/api/auth/login', json={'email': sa_email, 'password': new_pw})
+    assert res_login.status_code == 200
+    assert res_login.get_json()['user']['role'] == 'SUPER_ADMIN'
+
+    res_list = client.get('/api/super-admin/companies?status=pending_review')
+    assert res_list.status_code == 200
+    assert any(c['id'] == comp_id for c in res_list.get_json()['companies'])
+
+    res_approve = client.post(f'/api/super-admin/companies/{comp_id}/approve', json={'notes': 'Verified tenant'})
+    assert res_approve.status_code == 200
+    assert res_approve.get_json()['company']['status'] == 'active'

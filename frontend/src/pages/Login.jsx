@@ -207,15 +207,35 @@ export default function Login() {
           </form>
 
           {/* Single Universal Registration Link */}
-          <div className="pt-3 border-t border-brand-border/60 dark:border-[#1E2E4A]/80 text-center text-xs text-brand-text-secondary">
-            New to VeriQ?{' '}
-            <Link
-              to="/register"
-              className="font-bold text-brand-primary dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 ml-1"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Create Your VeriQ Account</span>
-            </Link>
+          <div className="pt-3 border-t border-brand-border/60 dark:border-[#1E2E4A]/80 text-center text-xs text-brand-text-secondary space-y-2">
+            <div>
+              New to VeriQ?{' '}
+              <Link
+                to="/register"
+                className="font-bold text-brand-primary dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 ml-1"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Create Your VeriQ Account</span>
+              </Link>
+            </div>
+            <div>
+              {isSuperAdminMode ? (
+                <Link
+                  to="/login"
+                  className="text-[11px] font-semibold text-brand-text-secondary hover:text-brand-primary dark:hover:text-[#38BDF8] inline-flex items-center gap-1"
+                >
+                  <span>Back to Company / Employee Sign In</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/login?role=super_admin"
+                  className="text-[11px] font-semibold text-brand-text-secondary hover:text-cyan-600 dark:hover:text-cyan-400 inline-flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>VeriQ Platform Admin? Sign In</span>
+                </Link>
+              )}
+            </div>
           </div>
         </div>
 

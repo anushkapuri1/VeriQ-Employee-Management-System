@@ -44,7 +44,7 @@ def main():
         print(f"Error: {err_msg}")
         sys.exit(1)
 
-    app = create_app('development')
+    app = create_app(os.environ.get('FLASK_ENV', 'development'))
     with app.app_context():
         user = User.query.filter_by(email=email).first()
         if user:
@@ -52,6 +52,7 @@ def main():
             user.set_password(args.password)
             user.is_active = True
             user.is_email_verified = True
+            user.registration_status = 'active'
             action = "PROMOTED"
             print(f"User {email} successfully PROMOTED to Platform Super Admin.")
         else:
@@ -60,7 +61,8 @@ def main():
                 full_name=args.name,
                 role=UserRole.SUPER_ADMIN.value,
                 is_active=True,
-                is_email_verified=True
+                is_email_verified=True,
+                registration_status='active',
             )
             user.set_password(args.password)
             db.session.add(user)

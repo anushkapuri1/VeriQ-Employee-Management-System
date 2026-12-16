@@ -599,8 +599,15 @@ export default function SuperAdminDashboard() {
                   </tr>
                 ) : (
                   companies.map((c) => {
-                    const statusKey = c.status || 'pending_review';
-                    const isPending = statusKey === 'pending_review';
+                    const statusKey = (c.status || 'pending_review').toLowerCase();
+                    const isPending = [
+                      'pending_review',
+                      'pending_email_verification',
+                      'verified',
+                      'pending',
+                      'pending_approval',
+                    ].includes(statusKey);
+                    const isEmailVerified = c.verification_status === 'verified';
                     const isActive = statusKey === 'active';
                     const isSuspended = statusKey === 'suspended';
                     const isRejected = statusKey === 'rejected';
@@ -728,10 +735,16 @@ export default function SuperAdminDashboard() {
                                   variant="primary"
                                   size="xs"
                                   onClick={() => handleOpenAction(c, 'approve')}
-                                  className="bg-teal text-white font-mono"
+                                  disabled={!isEmailVerified && statusKey === 'pending_email_verification'}
+                                  title={
+                                    !isEmailVerified && statusKey === 'pending_email_verification'
+                                      ? 'Owner must verify their email before approval'
+                                      : 'Approve and activate company workspace'
+                                  }
+                                  className="bg-teal text-white font-mono disabled:opacity-50"
                                 >
                                   <Unlock className="w-3 h-3 mr-1" />
-                                  <span>Approve</span>
+                                  <span>{!isEmailVerified && statusKey === 'pending_email_verification' ? 'Needs Email Verification' : 'Approve'}</span>
                                 </Button>
                                 <Button
                                   variant="outline"
