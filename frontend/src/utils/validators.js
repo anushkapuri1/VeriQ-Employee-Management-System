@@ -13,15 +13,139 @@ export const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
  */
 const PLACEHOLDER_NAME_WORDS = new Set([
   'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
-  'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na',
+  'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na', 'noname',
+  'foo', 'bar', 'baz',
 ]);
 const KEYBOARD_MASH_RUNS = [
-  'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
   'qwer', 'wert', 'erty', 'rtyu', 'tyui', 'yuio', 'uiop',
-  'zxcv', 'xcvb', 'cvbn', 'vbnm',
+  'poiu', 'oiuy', 'iuyt', 'uytr', 'ytre', 'trew', 'rewq',
+  'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
+  'lkjh', 'kjhg', 'jhgf', 'hgfd', 'gfds', 'fdsa',
+  'zxcv', 'xcvb', 'cvbn', 'vbnm', 'mnbv', 'nbvc', 'bvcx', 'vcxz',
+  'qaz', 'wsx', 'edc', 'rfv', 'tgb', 'yhn', 'ujm', 'plm', 'okn', 'ijb', 'uhv',
 ];
-const VOWEL_RE = /[aeiouy\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/i;
-const CONSONANT_CLUSTER_RE = /[bcdfghjklmnpqrstvwxz]{5,}/i;
+const VALID_2_ONSETS = new Set([
+  'bh', 'bl', 'br', 'ch', 'cl', 'cr', 'dh', 'dj', 'dr', 'dw', 'fl', 'fr',
+  'gh', 'gl', 'gn', 'gr', 'hr', 'jh', 'jy', 'kh', 'kl', 'kn', 'kr', 'ks',
+  'kw', 'mc', 'mn', 'mr', 'ms', 'ph', 'pl', 'pn', 'pr', 'ps', 'pt', 'qu',
+  'rh', 'sc', 'sh', 'sk', 'sl', 'sm', 'sn', 'sp', 'sr', 'st', 'sv', 'sw',
+  'th', 'tr', 'ts', 'tw', 'tz', 'vr', 'wh', 'wr', 'zh',
+]);
+const VALID_3_ONSETS = new Set([
+  'bhr', 'chr', 'dhr', 'ghr', 'khr', 'ksh', 'phr', 'sch', 'scr', 'shr',
+  'shw', 'skh', 'smr', 'spl', 'spr', 'str', 'thr', 'tth',
+]);
+const VALID_4_ONSETS = new Set(['schw', 'kshr', 'dhrs']);
+const VALID_2_CODAS = new Set([
+  'bb', 'bh', 'ch', 'ck', 'ct', 'dd', 'dh', 'dr', 'dz', 'ff', 'ft', 'gg',
+  'gh', 'gr', 'jh', 'kh', 'kk', 'ld', 'lk', 'll', 'lm', 'ln', 'lp', 'ls',
+  'lt', 'lz', 'mb', 'mf', 'mm', 'mp', 'nd', 'ng', 'nj', 'nk', 'nn', 'ns',
+  'nt', 'nz', 'ph', 'pp', 'pr', 'pt', 'rb', 'rc', 'rd', 'rf', 'rg', 'rj',
+  'rk', 'rl', 'rm', 'rn', 'rp', 'rr', 'rs', 'rt', 'rv', 'rw', 'rz', 'sh',
+  'sk', 'sp', 'ss', 'st', 'th', 'tr', 'tt', 'tz', 'xt', 'zz',
+]);
+const VALID_3_CODAS = new Set([
+  'cht', 'ckt', 'ddh', 'ght', 'ksh', 'lch', 'ldt', 'lph', 'lth', 'mgr',
+  'mph', 'nch', 'ndh', 'ndt', 'ngh', 'ngth', 'nkt', 'nsh', 'nth', 'ntz',
+  'rch', 'rdh', 'rgh', 'rsh', 'rth', 'rtz', 'sch', 'shk', 'sht', 'skh',
+  'stz', 'tch', 'tth',
+]);
+const PHONEMIC_DIGRAPHS = [
+  'ksh', 'shr', 'sth', 'tth', 'ddh', 'chh', 'sch', 'sh', 'ch', 'th', 'dh',
+  'kh', 'gh', 'bh', 'ph', 'jh', 'wh', 'ng', 'nk', 'ck', 'qu', 'tz', 'sz',
+  'tt', 'ss', 'll', 'mm', 'nn', 'rr', 'dd', 'bb', 'gg', 'pp', 'kk', 'zz', 'jj',
+];
+const HONORIFIC_ABBRS = new Set(['dr', 'mr', 'ms', 'mrs', 'sr', 'jr', 'st', 'md', 'km', 'sk']);
+const VOWEL_RE = /[aeiouy]/i;
+
+function foldAsciiLetters(text) {
+  return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function collapseConsonantUnits(run) {
+  const units = [];
+  let i = 0;
+  while (i < run.length) {
+    let matched = false;
+    for (const d of PHONEMIC_DIGRAPHS) {
+      if (run.startsWith(d, i)) {
+        units.push(d);
+        i += d.length;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      units.push(run[i]);
+      i += 1;
+    }
+  }
+  return units;
+}
+
+function validateNameToken(rawCore) {
+  const w = foldAsciiLetters(rawCore);
+  if (w.length <= 1) return { valid: true, message: '' };
+  if (PLACEHOLDER_NAME_WORDS.has(w)) {
+    return { valid: false, message: `'${rawCore}' is not a valid personal name` };
+  }
+  if (KEYBOARD_MASH_RUNS.some((run) => w.includes(run))) {
+    return { valid: false, message: `'${rawCore}' does not look like a real name` };
+  }
+  if (/(.)\1{2,}/.test(w)) {
+    return { valid: false, message: 'Full name cannot contain 3 or more repeated identical characters' };
+  }
+  if (/[aeiou]{4,}/.test(w)) {
+    return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+  }
+  if (w.length >= 3 && !VOWEL_RE.test(w) && !HONORIFIC_ABBRS.has(w)) {
+    return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+  }
+
+  if (!HONORIFIC_ABBRS.has(w)) {
+    const startMatch = w.match(/^[^aeiouy]+/);
+    if (startMatch) {
+      const c = startMatch[0];
+      if (
+        (c.length === 2 && !VALID_2_ONSETS.has(c)) ||
+        (c.length === 3 && !VALID_3_ONSETS.has(c)) ||
+        (c.length === 4 && !VALID_4_ONSETS.has(c)) ||
+        c.length >= 5
+      ) {
+        return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+      }
+    }
+
+    const endMatch = w.match(/[^aeiouy]+$/);
+    if (endMatch) {
+      const c = endMatch[0];
+      if (
+        (c.length === 2 && !VALID_2_CODAS.has(c)) ||
+        (c.length === 3 && !VALID_3_CODAS.has(c)) ||
+        (c.length === 4 && c !== 'ngth') ||
+        c.length >= 5
+      ) {
+        return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+      }
+    }
+  }
+
+  const runs = w.match(/[^aeiouy]+/g) || [];
+  for (const run of runs) {
+    if (run.length >= 5) {
+      return { valid: false, message: `Please enter a valid full name — '${rawCore}' contains an invalid consonant sequence` };
+    }
+    const units = collapseConsonantUnits(run);
+    if (units.length >= 4) {
+      return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+    }
+    if (run.length >= 3 && !/[hrlnms]/.test(run) && units.length === run.length) {
+      return { valid: false, message: `Please enter a valid full name — '${rawCore}' does not look like a real name` };
+    }
+  }
+
+  return { valid: true, message: '' };
+}
 
 export const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
   'mailinator.com', 'tempmail.com', 'guerrillamail.com', 'yopmail.com',
@@ -33,40 +157,40 @@ export const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
 
 export function validateFullName(name) {
   if (!name || !name.trim()) {
-    return { valid: false, message: 'Full name is required' };
+    return { valid: false, incomplete: true, message: 'Full name is required' };
   }
 
   const raw = name.trim();
   if (/[<>]|(&lt;|&gt;|script|javascript:)/i.test(raw)) {
-    return { valid: false, message: 'Full name cannot contain HTML tags or script injection' };
+    return { valid: false, incomplete: false, message: 'Full name cannot contain HTML tags or script injection' };
   }
 
   const normalized = raw.replace(/\s+/g, ' ');
 
   if (normalized.length < 2) {
-    return { valid: false, message: 'Full name must be at least 2 characters' };
+    return { valid: false, incomplete: true, message: 'Full name must be at least 2 characters' };
   }
   if (normalized.length > 100) {
-    return { valid: false, message: 'Full name cannot exceed 100 characters' };
+    return { valid: false, incomplete: false, message: 'Full name cannot exceed 100 characters' };
   }
 
   if (/\d/.test(normalized)) {
-    return { valid: false, message: 'Full name cannot contain numbers' };
+    return { valid: false, incomplete: false, message: 'Full name cannot contain numbers' };
   }
 
   // Must have at least one alphabetical letter (including accented unicode letters)
   if (!/[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]/.test(normalized)) {
-    return { valid: false, message: 'Full name must contain alphabetical characters' };
+    return { valid: false, incomplete: false, message: 'Full name must contain alphabetical characters' };
   }
 
   // Allowed: letters, spaces, hyphens, apostrophes, dots
   const allowedPattern = /^[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF\s'’\-\.·]+$/;
   if (!allowedPattern.test(normalized)) {
-    return { valid: false, message: 'Full name contains invalid special characters' };
+    return { valid: false, incomplete: false, message: 'Full name contains invalid special characters' };
   }
 
   if (/(.)\1{2,}/i.test(normalized)) {
-    return { valid: false, message: 'Full name cannot contain 3 or more repeated identical characters' };
+    return { valid: false, incomplete: false, message: 'Full name cannot contain 3 or more repeated identical characters' };
   }
 
   const words = normalized.split(' ').filter(Boolean);
@@ -77,32 +201,29 @@ export function validateFullName(name) {
     for (const part of parts) {
       const core = part.trim();
       if (!core) continue;
-      const lower = core.toLowerCase();
-      if (PLACEHOLDER_NAME_WORDS.has(lower)) {
-        return { valid: false, message: `'${core}' is not a valid personal name` };
-      }
-      if (KEYBOARD_MASH_RUNS.some((run) => lower.includes(run))) {
-        return { valid: false, message: `'${core}' does not look like a real name` };
-      }
       if (core.length >= 2) {
         hasSubstantialWord = true;
       }
-      if (core.length >= 3) {
-        if (!VOWEL_RE.test(core)) {
-          return { valid: false, message: `Please enter a valid full name — '${core}' does not look like a real name` };
-        }
-        if (CONSONANT_CLUSTER_RE.test(core)) {
-          return { valid: false, message: `Please enter a valid full name — '${core}' contains an invalid consonant sequence` };
-        }
+      const chk = validateNameToken(core);
+      if (!chk.valid) {
+        return { valid: false, incomplete: false, message: chk.message };
       }
     }
   }
 
-  if (!hasSubstantialWord) {
-    return { valid: false, message: 'Please enter your complete first and last name (not initials only)' };
+  if (words.length < 2) {
+    return {
+      valid: false,
+      incomplete: true,
+      message: 'Please enter your full name (first and last name, e.g. Anushka Sharma)',
+    };
   }
 
-  return { valid: true, message: '', normalized };
+  if (!hasSubstantialWord) {
+    return { valid: false, incomplete: false, message: 'Please enter your complete first and last name (not initials only)' };
+  }
+
+  return { valid: true, incomplete: false, message: '', normalized };
 }
 
 /**

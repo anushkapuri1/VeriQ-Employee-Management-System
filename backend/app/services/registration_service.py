@@ -163,15 +163,126 @@ def _validate_password_policy(password: str):
 
 PLACEHOLDER_NAME_WORDS = {
     'asdf', 'qwerty', 'zxcv', 'zxcvbn', 'dummy', 'fake', 'null', 'none',
-    'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na',
+    'undefined', 'sample', 'abc', 'xyz', 'testuser', 'unknown', 'na', 'noname',
+    'foo', 'bar', 'baz',
 }
 KEYBOARD_MASH_RUNS = (
-    'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
     'qwer', 'wert', 'erty', 'rtyu', 'tyui', 'yuio', 'uiop',
-    'zxcv', 'xcvb', 'cvbn', 'vbnm',
+    'poiu', 'oiuy', 'iuyt', 'uytr', 'ytre', 'trew', 'rewq',
+    'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
+    'lkjh', 'kjhg', 'jhgf', 'hgfd', 'gfds', 'fdsa',
+    'zxcv', 'xcvb', 'cvbn', 'vbnm', 'mnbv', 'nbvc', 'bvcx', 'vcxz',
+    'qaz', 'wsx', 'edc', 'rfv', 'tgb', 'yhn', 'ujm', 'plm', 'okn', 'ijb', 'uhv',
 )
-VOWEL_RE = re.compile(r'[aeiouy\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]', re.IGNORECASE)
-CONSONANT_CLUSTER_RE = re.compile(r'[bcdfghjklmnpqrstvwxz]{5,}', re.IGNORECASE)
+VALID_2_ONSETS = {
+    'bh', 'bl', 'br', 'ch', 'cl', 'cr', 'dh', 'dj', 'dr', 'dw', 'fl', 'fr',
+    'gh', 'gl', 'gn', 'gr', 'hr', 'jh', 'jy', 'kh', 'kl', 'kn', 'kr', 'ks',
+    'kw', 'mc', 'mn', 'mr', 'ms', 'ph', 'pl', 'pn', 'pr', 'ps', 'pt', 'qu',
+    'rh', 'sc', 'sh', 'sk', 'sl', 'sm', 'sn', 'sp', 'sr', 'st', 'sv', 'sw',
+    'th', 'tr', 'ts', 'tw', 'tz', 'vr', 'wh', 'wr', 'zh',
+}
+VALID_3_ONSETS = {
+    'bhr', 'chr', 'dhr', 'ghr', 'khr', 'ksh', 'phr', 'sch', 'scr', 'shr',
+    'shw', 'skh', 'smr', 'spl', 'spr', 'str', 'thr', 'tth',
+}
+VALID_4_ONSETS = {'schw', 'kshr', 'dhrs'}
+VALID_2_CODAS = {
+    'bb', 'bh', 'ch', 'ck', 'ct', 'dd', 'dh', 'dr', 'dz', 'ff', 'ft', 'gg',
+    'gh', 'gr', 'jh', 'kh', 'kk', 'ld', 'lk', 'll', 'lm', 'ln', 'lp', 'ls',
+    'lt', 'lz', 'mb', 'mf', 'mm', 'mp', 'nd', 'ng', 'nj', 'nk', 'nn', 'ns',
+    'nt', 'nz', 'ph', 'pp', 'pr', 'pt', 'rb', 'rc', 'rd', 'rf', 'rg', 'rj',
+    'rk', 'rl', 'rm', 'rn', 'rp', 'rr', 'rs', 'rt', 'rv', 'rw', 'rz', 'sh',
+    'sk', 'sp', 'ss', 'st', 'th', 'tr', 'tt', 'tz', 'xt', 'zz',
+}
+VALID_3_CODAS = {
+    'cht', 'ckt', 'ddh', 'ght', 'ksh', 'lch', 'ldt', 'lph', 'lth', 'mgr',
+    'mph', 'nch', 'ndh', 'ndt', 'ngh', 'ngth', 'nkt', 'nsh', 'nth', 'ntz',
+    'rch', 'rdh', 'rgh', 'rsh', 'rth', 'rtz', 'sch', 'shk', 'sht', 'skh',
+    'stz', 'tch', 'tth',
+}
+PHONEMIC_DIGRAPHS = (
+    'ksh', 'shr', 'sth', 'tth', 'ddh', 'chh', 'sch', 'sh', 'ch', 'th', 'dh',
+    'kh', 'gh', 'bh', 'ph', 'jh', 'wh', 'ng', 'nk', 'ck', 'qu', 'tz', 'sz',
+    'tt', 'ss', 'll', 'mm', 'nn', 'rr', 'dd', 'bb', 'gg', 'pp', 'kk', 'zz', 'jj',
+)
+HONORIFIC_ABBRS = {'dr', 'mr', 'ms', 'mrs', 'sr', 'jr', 'st', 'md', 'km', 'sk'}
+VOWEL_RE = re.compile(r'[aeiouy]', re.IGNORECASE)
+
+
+def _fold_ascii_letters(text: str) -> str:
+    import unicodedata
+    return ''.join(
+        ch for ch in unicodedata.normalize('NFKD', text)
+        if not unicodedata.combining(ch)
+    ).lower()
+
+
+def _collapse_consonant_units(run: str) -> list:
+    units = []
+    i = 0
+    while i < len(run):
+        matched = False
+        for d in PHONEMIC_DIGRAPHS:
+            if run.startswith(d, i):
+                units.append(d)
+                i += len(d)
+                matched = True
+                break
+        if not matched:
+            units.append(run[i])
+            i += 1
+    return units
+
+
+def _validate_name_token(raw_core: str):
+    w = _fold_ascii_letters(raw_core)
+    if len(w) <= 1:
+        return True, ''
+    if w in PLACEHOLDER_NAME_WORDS:
+        return False, f"'{raw_core}' is not a valid personal name."
+    if any(run in w for run in KEYBOARD_MASH_RUNS):
+        return False, f"'{raw_core}' does not look like a real name."
+    if re.search(r'(.)\1{2,}', w):
+        return False, 'Full name cannot contain 3 or more repeated identical characters.'
+    if re.search(r'[aeiou]{4,}', w):
+        return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+    if len(w) >= 3 and not VOWEL_RE.search(w) and w not in HONORIFIC_ABBRS:
+        return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+
+    if w not in HONORIFIC_ABBRS:
+        m_start = re.match(r'^[^aeiouy]+', w)
+        if m_start:
+            c = m_start.group(0)
+            if (
+                (len(c) == 2 and c not in VALID_2_ONSETS)
+                or (len(c) == 3 and c not in VALID_3_ONSETS)
+                or (len(c) == 4 and c not in VALID_4_ONSETS)
+                or len(c) >= 5
+            ):
+                return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+
+        m_end = re.search(r'[^aeiouy]+$', w)
+        if m_end:
+            c = m_end.group(0)
+            if (
+                (len(c) == 2 and c not in VALID_2_CODAS)
+                or (len(c) == 3 and c not in VALID_3_CODAS)
+                or (len(c) == 4 and c != 'ngth')
+                or len(c) >= 5
+            ):
+                return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+
+    for m in re.finditer(r'[^aeiouy]+', w):
+        run = m.group(0)
+        if len(run) >= 5:
+            return False, f"Please enter a valid full name — '{raw_core}' contains an invalid consonant sequence."
+        units = _collapse_consonant_units(run)
+        if len(units) >= 4:
+            return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+        if len(run) >= 3 and not any(ch in 'hrlnms' for ch in run) and len(units) == len(run):
+            return False, f"Please enter a valid full name — '{raw_core}' does not look like a real name."
+
+    return True, ''
 
 
 def _validate_full_name(full_name: str):
@@ -188,28 +299,23 @@ def _validate_full_name(full_name: str):
         return False, 'Full name cannot contain 3 or more repeated identical characters.'
 
     words = [w for w in normalized.split(' ') if w]
-    has_substantial_word = False
+    if len(words) < 2:
+        return False, 'Please enter your full name (first and last name, e.g. Anushka Sharma).'
 
+    has_substantial_word = False
     for raw_word in words:
         for sub in re.split(r"[-'’\.·]", raw_word):
             core = sub.strip()
             if not core:
                 continue
-            lower = core.lower()
-            if lower in PLACEHOLDER_NAME_WORDS:
-                return False, f"'{core}' is not a valid personal name."
-            if any(run in lower for run in KEYBOARD_MASH_RUNS):
-                return False, f"'{core}' does not look like a real name."
             if len(core) >= 2:
                 has_substantial_word = True
-            if len(core) >= 3:
-                if not VOWEL_RE.search(core):
-                    return False, f"Please enter a valid full name — '{core}' does not look like a real name."
-                if CONSONANT_CLUSTER_RE.search(core):
-                    return False, f"Please enter a valid full name — '{core}' contains an invalid consonant sequence."
+            ok, msg = _validate_name_token(core)
+            if not ok:
+                return False, msg
 
     if not has_substantial_word:
-        return False, 'Please enter your complete first/last name (not initials only).'
+        return False, 'Please enter your complete first and last name (not initials only).'
 
     return True, ''
 

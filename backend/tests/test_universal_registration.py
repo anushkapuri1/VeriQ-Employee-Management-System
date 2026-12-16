@@ -235,7 +235,7 @@ def test_it_owner_full_journey_verify_approve_invite_and_developer(client):
 
     # 5. HR Manager joins using invitation
     res_hr = client.post('/api/auth/register-universal', json={
-        'full_name': 'Priya HR',
+        'full_name': 'Priya Sharma',
         'email': hr_email,
         'phone': '+919876543213',
         'phone_country': 'IN',
@@ -872,7 +872,20 @@ def test_full_name_gibberish_and_email_domain_mx_validation(client, app):
     - Accepts real MX-backed email domains ('gmail.com') when live DNS check is enabled
     """
     # 1. Invalid full names rejected at POST /api/auth/register-universal
-    for bad_name in ['anushka dxfb', 'aaa bbb', 'asdf sharma', 'qwerty kumar', 'A. K.', 'rahul123']:
+    for bad_name in [
+        'scodvpdifodvk',
+        'anushka scodvpdifodvk',
+        'anushka dxfb',
+        'vsiudnidv fhvnsdf',
+        'scodvp difodvk',
+        'rahul qwepoiasd',
+        'Anushka',
+        'aaa bbb',
+        'asdf sharma',
+        'qwerty kumar',
+        'A. K.',
+        'rahul123',
+    ]:
         res = client.post('/api/auth/register-universal', json={
             'full_name': bad_name,
             'email': 'validperson@gmail.com',
@@ -933,9 +946,12 @@ def test_full_name_gibberish_and_email_domain_mx_validation(client, app):
         assert real_res.get_json()['valid'] is True
         assert real_res.get_json()['mx_verified'] is True
 
-        # Valid Indian full names pass validation cleanly
+        # Valid Indian & international full names pass validation cleanly
         from app.services.registration_service import _validate_full_name
-        for ok_name in ['Anushka Puri', 'Lakshmi Krishna', 'R. K. Sharma', "O'Connor Maria"]:
+        for ok_name in [
+            'Anushka Puri', 'Lakshmi Krishna', 'Harshvardhan Rawat', 'Smriti Irani',
+            'Siddharth Deshmukh', 'Md. Tariq', 'R. K. Sharma', "O'Connor Maria",
+        ]:
             ok, msg = _validate_full_name(ok_name)
             assert ok, f"Expected valid name '{ok_name}' to pass, got: {msg}"
     finally:

@@ -1255,7 +1255,7 @@ export default function RegisterUniversal({ initialMode }) {
                     {(() => {
                       const showNameError = Boolean(
                         errors.fullName ||
-                        ((fullNameTouched || fullName.trim().includes(' ') || fullName.trim().length >= 3) && fullName && !liveNameCheck.valid)
+                        (fullName && !liveNameCheck.valid && (fullNameTouched || !liveNameCheck.incomplete))
                       );
                       const showNameValid = Boolean(fullName && !errors.fullName && liveNameCheck.valid);
                       const nameErrorMsg = errors.fullName || (showNameError ? liveNameCheck.message : '');
